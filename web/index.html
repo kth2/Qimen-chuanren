@@ -221,6 +221,8 @@
     .es-pass { color: #3c763d; border: 1px solid #b2d8b0; background: #eef7ed; }
     .es-go { color: #8a6d3b; border: 1px solid #e0c98f; background: #fcf8e3; }
     tr.es-stopped td { color: #999; }
+    .loaded-note { margin: 6px 0; padding: 8px; border: 1px solid #b2d8b0; background: #eef7ed; border-radius: 6px; font-size: 13px; line-height: 1.6; }
+    .case-load { padding: 3px 10px; font-size: 13px; margin: 4px 0; }
   </style>
 </head>
 <body>
@@ -294,6 +296,10 @@
     </details>
   </div>
 
+  <div id="loadedNote" class="loaded-note" hidden>
+    <span id="loadedText"></span>
+    <button type="button" class="btn" id="loadedBack" style="padding:2px 8px;font-size:12px;background:#666;">回到现在</button>
+  </div>
   <nav id="secNav" class="sec-nav" hidden>
     <a href="#chart">盘面</a><a href="#lrPanel">六壬</a><a href="#tuiliPanel">推理</a><a href="#fxPanel">奇门</a><a href="#jiuGongXiangJie">九宫</a><a href="#rulesPanel">规则</a><a href="#aiPanel">AI</a><a href="#casePanel">案例</a>
     <button type="button" id="foldAll">全部展开</button>

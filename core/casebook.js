@@ -168,6 +168,12 @@
       const rows = pool.map((r) => ({ v: (r.votes || []).find((x) => x.rule === k), truth: truthOf(r) }))
         .filter((x) => x.v && x.v.applicable && x.v.vote !== 0).map((x) => ({ pred: x.v.vote > 0, truth: x.truth }));
       const s = score(rows);
+      // 同题对比（只作参照，不进判定）：规则出了票、又有 AI 结论的同一批题，各对几题
+      //   规则按它自己的口径（规则 8 对「发生」，其余对如愿）；AI 一律按应验程度（即对如愿）算对错
+      const both = pool.filter((r) => aiPred(r) !== null && truthOf(r) !== null && outcome(r) !== null)
+        .map((r) => ({ v: (r.votes || []).find((x) => x.rule === k), aiOk: aiPred(r) === outcome(r), t: truthOf(r) }))
+        .filter((x) => x.v && x.v.applicable && x.v.vote !== 0);
+      s.vsAi = { n: both.length, rule: both.filter((x) => (x.v.vote > 0) === x.t).length, ai: both.filter((x) => x.aiOk).length };
       let verdict = null;
       if (st.reached && s.balanced != null && ai.balanced != null) {
         if (s.balanced >= ai.balanced + 0.05 && s.balanced >= 0.55) verdict = '通过';

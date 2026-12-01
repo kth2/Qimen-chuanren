@@ -67,6 +67,11 @@
     const why = ai ? '（含 AI 解读）' : !last ? '（未含 AI 解读）' : !sameCtx ? '（盘已重排，未含旧盘的 AI 解读）' : '（问句已改，未含旧问句的 AI 解读）';
     let framing = '';
     try { framing = window.Framing ? window.Framing.detect(q).direction : ''; } catch (e) { framing = ''; }
+    // 从案例本载入的盘、问句没改：原案例已在案例本里，不另存一份
+    if (ctx.loadedFrom) {
+      const src = cache.find((x) => x.id === ctx.loadedFrom);
+      if (src && String(src.question || '').trim() === q) { $('caseSaveTag').textContent = '这一盘是从案例本载入的，原案例已在案例本里，不另存。'; return; }
+    }
     const rec = CB.makeRecord({ id: store.newId(now), now, ctx, question: q, ai, framing });
     try { await store.save(rec); $('caseSaveTag').textContent = '已存 ✓' + why; tab = 'open'; await refresh(); }
     catch (e) { $('caseSaveTag').textContent = e.message; }
@@ -304,6 +309,7 @@
       ${f && f.archived ? `<span class="tag ${f.verdict === 'happened' ? 'ok' : (f.verdict === 'not_happened' || f.verdict === 'opposite') ? 'bad' : ''}">${esc(CB.VERDICT_LABEL[f.verdict] || '已归档')}</span>`
         + (o == null ? '' : `<span class="tag">${o ? '如愿' : '不如愿'}</span>`) : '<span class="tag">待回填</span>'}</summary>
       <div class="muted" style="margin:4px 0;">四柱 ${esc(Object.values(c.chart.siZhu || {}).join(' '))}　${esc(c.chart.juShu || '')}　规则票 ${voteLine(c)}　五行v1 ${c.wuxing ? esc(c.wuxing.verdict) : '—'}</div>
+      <button type="button" class="btn case-load" data-load="${esc(c.id)}" title="照当时的起盘时间重排这一盘，并显示存档的 AI 解读">📂 载入盘局${c.ai ? '与 AI 解读' : ''}</button>
       ${c.ai ? `<details><summary class="muted">AI 解读（${esc(c.ai.model)}）</summary><div class="case-ai">${esc(c.ai.answer)}</div></details>` : ''}
       ${feedbackForm(c)}</details>`;
   }
@@ -399,6 +405,7 @@
       <p class="muted">S1、S3 判定同各规则。S2 是单向判法：到评估点时，未触发组的发生率比触发组高 ${Math.round(SH.S2_MARGIN * 100)} 个百分点以上为通过，不高于触发组为停止，其余第一次继续、第二次停止。回看一栏的案例在定规格前已看过，只供参考。</p>`;
   }
 
+  const ES = window.ChuanRenEvalStatus;   // 第一次评估的定案（core/evalStatus.js）
   function statsHtml() {
     const s = CB.stats(cache, { rulesVersion: window.ChuanRenRules && window.ChuanRenRules.VERSION }), st = s.stage;
     const nextTxt = st.next ? `离${st.next.label}：还差 ${Math.max(0, st.next.n - s.yesno)} 题（且如愿、不如愿各 ≥${st.next.each}，现 ${s.pos}／${s.neg}）` : '两次评估都已到';
@@ -406,12 +413,12 @@
     let h = `<p>AI 解读应验：${s.aiHit.n} 条，完全应验 ${hc.happened}、部分 ${hc.partial}、未应验 ${hc.not_happened}、相反 ${hc.opposite}；
       应验分 <b>${s.aiHit.avg == null ? '—' : (s.aiHit.avg * 100).toFixed(1) + '%'}</b> <span class="muted">（完全 1、部分 0.5，同奇门 app）</span></p>`;
     h += `<p>已归档 ${s.archived} 条（去重后），其中可计分的是非题 ${s.yesno} 题：如愿 ${s.pos}、不如愿 ${s.neg}。${s.unlabeled ? `<br><span class="muted">还有 ${s.unlabeled} 条没判读（AI 未设置或判读失败），暂不进规则计分。</span>` : ''}<br>${nextTxt}。</p>`;
-    h += `<div class="tbl-wrap"><table class="rule-table acc-table"><thead><tr><th>判断</th><th>题数</th><th>平衡准确率</th><th>准确率</th><th>判定</th></tr></thead><tbody>`;
-    h += `<tr><td>AI 结论（奇门为主，基准；方向由应验程度推出）</td><td>${s.ai.n}</td><td>${pct(s.ai.balanced)}</td><td>${pct(s.ai.acc)}</td><td class="muted">—</td></tr>`;
-    h += `<tr><td>五行推理 v1</td><td>${s.wuxing.n}</td><td>${pct(s.wuxing.balanced)}</td><td>${pct(s.wuxing.acc)}</td><td class="muted">参照</td></tr>`;
+    h += `<div class="tbl-wrap"><table class="rule-table acc-table"><thead><tr><th>判断</th><th>题数</th><th>平衡准确率</th><th>准确率</th><th>同题对比<br><span class="muted" style="font-weight:normal;">规则对／AI 对</span></th><th>判定</th></tr></thead><tbody>`;
+    h += `<tr><td>AI 结论（奇门为主，基准；方向由应验程度推出）</td><td>${s.ai.n}</td><td>${pct(s.ai.balanced)}</td><td>${pct(s.ai.acc)}</td><td class="muted">—</td><td class="muted">—</td></tr>`;
+    h += `<tr><td>五行推理 v1</td><td>${s.wuxing.n}</td><td>${pct(s.wuxing.balanced)}</td><td>${pct(s.wuxing.acc)}</td><td class="muted">—</td><td class="muted">参照</td></tr>`;
     for (const k of [1, 2, 3, 4, 6, 8, 9, 10]) {
       const r = s.rules[k];
-      h += `<tr><td>规则 ${k} ${RULE_NAME[k]}</td><td>${r.n}</td><td>${pct(r.balanced)}</td><td>${pct(r.acc)}</td><td>${r.verdict ? `<b>${r.verdict}</b>` : '<span class="muted">未到评估点</span>'}</td></tr>`;
+      h += `<tr><td>规则 ${k} ${RULE_NAME[k]}</td><td>${r.n}</td><td>${pct(r.balanced)}</td><td>${pct(r.acc)}</td><td>${r.vsAi && r.vsAi.n ? `${r.vsAi.rule}／${r.vsAi.ai}<span class="muted">（${r.vsAi.n} 题）</span>` : '—'}</td><td>${r.verdict ? `<b>${r.verdict}</b>` : '<span class="muted">未到评估点</span>'}${ES && ES.statusOf(k) ? `<div class="muted">第一次评估：${ES.statusOf(k)}</div>` : ''}</td></tr>`;
     }
     h += `</tbody></table></div>`;
     h += `<p style="margin-top:8px;">规则 5 方位（只计第二方位与奇门方位不同的方位题）：${s.rule5.n} 题，第二方位命中 ${s.rule5.second}，奇门方位命中 ${s.rule5.qimen}。<br>
@@ -422,7 +429,8 @@
     h += shadowHtml();
     h += shadow2Html();
     h += shadow3Html();
-    h += `<p class="muted">口径照冻结规格：平衡准确率＝如愿题判对率与不如愿题判对率的平均，瞎猜为 50%；弃权不计。
+    h += `<p class="muted">同题对比：规则出了票、又有 AI 结论的同一批题上，规则与 AI 各判对几题（规则 8 对「发生」）。只作参照，不进判定。<br>
+      口径照冻结规格：平衡准确率＝如愿题判对率与不如愿题判对率的平均，瞎猜为 50%；弃权不计。
       判定只在到达评估点时给出：比 AI 结论高 5 个百分点以上且本身 ≥55% 为通过；低于 AI 结论为停止；其余第一次评估继续、第二次停止。</p>`;
     return h;
   }
@@ -475,6 +483,13 @@
   $('caseExportBtn').addEventListener('click', exportCases);
   $('caseImportInput').addEventListener('change', (e) => { if (e.target.files[0]) importCases(e.target.files[0]); e.target.value = ''; });
   $('caseBody').addEventListener('click', async (e) => {
+    const ld = e.target.closest('button[data-load]');
+    if (ld) {
+      const c = cache.find((x) => x.id === ld.dataset.load);
+      const r = c && window.ChuanRenApp && window.ChuanRenApp.loadCase ? window.ChuanRenApp.loadCase(c) : { ok: false, why: '载入失败' };
+      if (!r.ok) alert(r.why || '载入失败');
+      return;
+    }
     const dayBtn = e.target.closest('button[data-day]');
     if (dayBtn) {
       const box = dayBtn.closest('.fb'), c = cache.find((x) => x.id === box.dataset.id), d0 = c && askDayOf(c);
