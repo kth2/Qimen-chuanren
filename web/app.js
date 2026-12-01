@@ -600,11 +600,14 @@
       <table class="rule-table"><thead><tr><th>规则</th><th>票</th><th>依据</th></tr></thead><tbody>`;
     for (const r of res.rules) {
       const why = `${ruleDetail(r)}${r.reason ? `<div class="muted">${esc(r.reason)}</div>` : ''}`;
-      html += `<tr><td>${r.rule}　${RULE_NAME[r.rule]}</td><td>${voteHtml(r)}</td><td>${why ? `<details class="rule-why"><summary>看依据</summary>${why}</details>` : ''}</td></tr>`;
+      const es = window.ChuanRenEvalStatus ? window.ChuanRenEvalStatus.statusOf(r.rule) : '';
+      const esTag = es ? ` <span class="es-tag es-${es === '停止' ? 'stop' : es === '通过' ? 'pass' : 'go'}" title="第一次评估（${window.ChuanRenEvalStatus.EVAL1.at}）">${es}</span>` : '';
+      html += `<tr${es === '停止' ? ' class="es-stopped"' : ''}><td>${r.rule}　${RULE_NAME[r.rule]}${esTag}</td><td>${voteHtml(r)}</td><td>${why ? `<details class="rule-why"><summary>看依据</summary>${why}</details>` : ''}</td></tr>`;
     }
     html += `</tbody></table>
       <p class="muted" style="margin:6px 0 0;">自创实验流派（appliesTo: ${esc(res.appliesTo)}）。+1／−1 只是关系分值，不等于吉或成功；
-      各规则分开计票、不相加，冲突原样保留。规则 3、4 依第二层三传（取法据《探原》）。
+      各规则分开计票、不相加，冲突原样保留。
+      第一次评估（${window.ChuanRenEvalStatus ? window.ChuanRenEvalStatus.EVAL1.at : ''}）判「停止」的规则照算照记账，但不再送进 AI 解读。规则 3、4 依第二层三传（取法据《探原》）。
       规则 7–10 为 v2：奇门、六壬两边同向才投票，相反记「混」。</p></div>`;
     $('chuanren').innerHTML = html;
     foldPanels($('chuanren'));

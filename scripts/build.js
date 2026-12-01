@@ -31,6 +31,7 @@ const COPY = [
   ['web/icon-512.png', 'icon-512.png'],
   ['web/icon-maskable-512.png', 'icon-maskable-512.png'],
   ['core/rules.js', 'core/rules.js'],
+  ['core/evalStatus.js', 'core/evalStatus.js'],
   ['core/liuren/tiandipan.js', 'core/liuren/tiandipan.js'],
   ['core/liuren/yuejiang.js', 'core/liuren/yuejiang.js'],
   ['core/liuren/sanchuan.js', 'core/liuren/sanchuan.js'],

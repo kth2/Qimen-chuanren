@@ -6,17 +6,18 @@
  *     所以在任一边填过的 key 与模型，另一边直接可用。
  *   · 奇门提示词：引擎 zhuanpanPredict / feipanPredict.buildPrompt，载入各派自己的解断纲要
  *     （vendor/qimen-pwa/assets/*-method.md），两派零串味照旧。
- *   · 旺衰四害、应期、五行推理：Qimen-pwa 的 WangShuai / YingQi / WuXing 模块原样调用。
+ *   · 旺衰四害、应期：Qimen-pwa 的 WangShuai / YingQi 模块原样调用。五行推理 v1 自 2026-12-01 起不给 AI 看（证据包以 omit 略去）。
  *   · 问句方向（怕发生之事）：Qimen-pwa 的 Framing 模块原样调用；纪律第 11 条照奇门 app E30 改写成穿壬用语。
  * 本文件只新增：「穿壬·六壬层」一段（事实与规则票），以及约束模型怎样用它的几条纪律。
  *
  *   · 结构化证据包（象义判读、应期时间线、类象用神、力量校验、证据合流、吟局、八十一格、时格、取数）：
  *     Qimen-pwa core/reading.js 的 evidenceFor 原样调用，与奇门 app 同一份编排、同一份知识库。
  *     未带的一项：奇门 app 案例本的经验附注与本机修订集（那是奇门 app 自己的案例本，穿壬不读）。
- *     证据包排不出时（知识库没载到等），退回旺衰、应期、五行推理三段，同此前。
+ *     证据包排不出时（知识库没载到等），退回旺衰、应期两段。
  */
 (function () {
   const QM = window.QM, MD = window.MdLite, TDP = window.LiurenTianDiPan, FR = window.Framing, TL = window.LiurenTuiLi;
+  const ES = window.ChuanRenEvalStatus;   // 规则评估判定（core/evalStatus.js）：判停止的不送进 AI
   const $ = (id) => document.getElementById(id);
   const esc = (s) => (s == null ? '' : String(s)).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const GONG_NAME = { 1: '坎一', 2: '坤二', 3: '震三', 4: '巽四', 5: '中五', 6: '乾六', 7: '兑七', 8: '艮八', 9: '离九' };
@@ -104,14 +105,14 @@
     '3. 每一处论断落到具体宫位元素并附依据；逐宫析用神宫、值符宫、值使宫、日干宫、时干宫、年命宫（若提供）。',
     '4. 年命、日干为甲者按所遁之仪取宫（甲子戊、甲戌己、甲申庚、甲午辛、甲辰壬、甲寅癸），不得以本盘旬首顶替；时干为甲者以值符落宫论。',
     '【穿壬·六壬层】',
-    '5. 穿壬是自创的实验流派，各条规则尚未经案例检验。六壬层只作旁证：可以引用，不得据以推翻奇门的成败结论。',
+    '5. 穿壬是自创的实验流派。第一次评估（2026-12-01）后，判停止的规则已不列出；规则 6 判通过但只有 22 票，其余所列规则未判或未到判定。六壬层只作旁证：可以引用，不得据以推翻奇门的成败结论。',
     '6. 六壬层只用【穿壬·六壬层】一段给出的事实（天盘支、天将、遁干、旬空、四课三传、规则票）。四课三传以该段为准，不得另起；不得引用毕法赋等未给出的内容。三传可读作起因、经过、结局，但成败仍以奇门为准。'
       + '「六壬推理」各句注明出处：〔探原 N〕为袁树珊《大六壬探原》书页（六壬基准），〔伍书 N〕为伍剑虹《大六壬精义讲解》书页（参照），引用时照样注明；标〔本 app 取法〕或【待核】的不是书中原话，引用时须照样标明，不得说成书上所言。该段不给总吉凶，不得只凭天将吉凶下断（《探原》书页 82：乘神生干则凶将亦吉，乘神克干则吉将亦凶）。',
     '7. 规则票的 +1／−1 只是关系分值，不等于吉、成功或有利；各条分开看，不相加。',
     '8. 六壬层与奇门结论相左时，两边理由都写出，再给出唯一答案（以奇门为准），并注明哪条规则与之相左。',
-    '9. 「穿壬事宫」取【用神落宫】中第一个落在盘上的用神；引擎无此占类（如终身局、异梦）时按占类表取，此时以穿壬事宫为用神。五行推理 v1 一段另有其取用，可能与之不同；不同时两者都列，判断以【用神落宫】（或其缺席时的穿壬事宫）为准。',
+    '9. 「穿壬事宫」取【用神落宫】中第一个落在盘上的用神；引擎无此占类（如终身局、异梦）时按占类表取，此时以穿壬事宫为用神。',
     '【格式】',
-    '10. 结尾单列一节「穿壬旁证」：逐条列规则 1–10 的票、方位或应期，并说明与奇门结论是否一致。规则 8 判的是事是否发生，不是是否如愿。',
+    '10. 结尾单列一节「穿壬旁证」：逐条列【穿壬·六壬层】所列各条规则的票、方位或应期，并说明与奇门结论是否一致。规则 8 判的是事是否发生，不是是否如愿。',
     '【应期】',
     '12. 问到应期时，奇门、六壬两路合看后给答案：奇门一路照上方【应期与数字】块（填实、冲实）与奇门应期融合法；六壬一路照规则 7 所列（末传合、初传合、三传旬空填实、贵人冲空）。'
       + '两路各写依据与所取日支，再给出最终应期（一至两支，注明取舍理由）。两路同指一支者优先。'
@@ -122,7 +123,7 @@
       + '① 奇门吉凶格局、旺衰、生克说的是「此事得成／不成」，对求测人的吉凶恰好相反，不得把「事成」写成对你有利；'
       + '② 时干宫即这件怕发生之事，时干宫空亡、入墓读作所怕之事虚悬未成形；'
       + '③ 凶门、凶星、凶神落时干宫只说明所问之事本身是凶事（题面已知），不是它会发生的证据，会不会发生要看时干宫虚实与日时生克，并写出所据；'
-      + '④ 穿壬规则 8 的 +1 是「此事会发生」，于此题为凶；五行推理 v1 的「如愿」即所怕之事不发生；规则 1–6、9、10 的 +1 只是关系分值，照第 7 条不作吉断；'
+      + '④ 穿壬规则 8 的 +1 是「此事会发生」，于此题为凶；规则 6 的 +1 只是关系分值，照第 7 条不作吉断；'
       + '⑤ 断「会发生」之前，先说明为何不读作虚悬——只凭凶象叠加断「必发」是这类题的主错。'
       + '（奇门 app 案例本 2026-10-05：此类是非题 18 例，所怕之事实际发生的只有 7 例；断错者 6 例断「会发生」而实际没发生。样本小，只作纠偏，不作概率。）',
   ].join('\n');
@@ -135,7 +136,6 @@
     '· E3、E4、E13「用神不得另立、应期不得另推、只在 TIMING 所列锚点中选」说的是奇门的用神与奇门的应期。'
       + '六壬一路的应期仍照第 12 条，只取规则 7 列出的支；第 12 条所说「【应期与数字】块」即证据包中 yingqi 与 TIMING 两段。',
     '· E10、E19、E20 的 READING 倾向、合流档位、路数，只就奇门证据计；穿壬规则票不算作其中一路，也不改档位。',
-    '· 证据包里的五行推理一段与规则票中的规则 2 是两回事：前者用宫内五行，后者用六壬天盘支；照第 7 条分开看，不相加。',
     '· E30 与第 11 条说的是同一件事；穿壬规则 8 的换算照第 11 条④。',
   ].join('\n');
 
@@ -170,7 +170,10 @@
       'wuxing-v1': '照五行推理 v1', shigan: '无专一用神，取时干' }[q.ySource] || '照五行推理 v1';
     out.push(`取用（穿壬 v2.2；事宫${src}）：我＝${q.rLabel}${q.R ? GONG_NAME[q.R] : '（未定）'}；事＝${q.yName || ''}宫${q.Y ? GONG_NAME[q.Y] : '（未定）'}。`);
     out.push('规则票：');
+    const stop = ES ? ES.STOPPED : [];
+    if (stop.length) out.push(`  （规则 ${stop.join('、')} 在第一次评估（${ES.EVAL1.at}）低于 AI 解读，判停止，不列出、不作依据。）`);
     for (const r of res.rules) {
+      if (ES && ES.stopped(r.rule)) continue;
       if (r.rule === 1) out.push(r.applicable
         ? `  规则1 用神天将：事宫${GONG_NAME[r.gong]} ${r.readings.map((x) => `${x.di}上${x.tian}·${x.jiang}`).join('；')} → ${r.verdict}，票 ${r.vote > 0 ? '+1' : '−1'}`
         : `  规则1 用神天将：弃权（${r.reason}）`);
@@ -268,8 +271,8 @@
     const ysGongs = (((prompt.context || {}).yong || {}).located || []).map((x) => x && x.gong).filter(Boolean);
     const ws = window.WangShuai ? window.WangShuai.toPromptBlock(pan, { JIU_GONG: QM.JIU_GONG }) : '';
     const yq = window.YingQi ? window.YingQi.toPromptBlock(pan, { JIU_GONG: QM.JIU_GONG, yongShenGongs: ysGongs }) : '';
-    let wx = '';
-    if (window.WuXing && res.wuxing && res.wuxing.applicable) wx = '\n' + window.WuXing.toPromptLines(res.wuxing, false).join('\n');
+    // 五行推理 v1 不再给穿壬的 AI 看（kt 2026-12-01：本案例本 64 题平衡准确率 41.2%，断如愿 67%、实际 48%）；面板与账本照旧
+    const wx = '';
     let fr = null;
     try { fr = FR ? FR.detect(q) : null; } catch (e) { fr = null; }
     const frLine = fr && fr.direction === 'adverse'
@@ -286,10 +289,10 @@
         const rc = { category: engineCategory, uiPick: explicit ? ctx.ui : '', explicit };
         const catMap = (YS && YS.categoryMap) ? YS.categoryMap(ctx.ui || engineCategory, school === 'feipan' ? 'feipan' : 'zhuanpan') : null;
         ev = await RD.evidenceFor({ pan, q, school, prompt, rc, catMap, nianMing: nmGan, fallbackCategory: engineCategory,
-          ysGongs, wsBlock: ws, yqBlock: yq, base: 'vendor/qimen-pwa/' });
+          ysGongs, wsBlock: ws, yqBlock: yq, base: 'vendor/qimen-pwa/', omit: ['wuxing'] });
       } catch (e) { console.warn('[穿壬] 证据包排不出，本次退回旺衰、应期两段：', e.message); }
     }
-    // 证据包已含旺衰四害、应期、五行推理、问句方向，有它就不再另拼，免得同一内容进两次
+    // 证据包已含旺衰四害、应期、问句方向，有它就不再另拼，免得同一内容进两次
     const qimenBlocks = ev.evBlock ? ev.evBlock : frLine + ws + yq + wx;
     const user = prompt.user + gg + qimenBlocks + '\n' + chuanRenBlock(pan, res, nianMing) +
       `\n\n【再次提醒】占问：${q}。奇门为主，穿壬只作旁证；结尾单列「穿壬旁证」。`;

@@ -175,7 +175,10 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     const name = sch === 'feipan' ? '飞盘' : '转盘';
     const other = sch === 'feipan' ? '转盘奇门·解断方法纲要' : '飞盘奇门·解断方法纲要';
     assert(m.system.includes('解断方法纲要') && !m.system.includes(other), name + '：纲要串派或缺失');
-    assert(m.user.includes('【穿壬·六壬层】') && m.user.includes('规则1') && m.user.includes('规则3') && m.user.includes('规则4') && m.user.includes('规则6') && m.user.includes('规则7') && m.user.includes('规则10'), name + '：缺穿壬段');
+    assert(m.user.includes('【穿壬·六壬层】') && m.user.includes('规则6') && m.user.includes('规则7') && m.user.includes('规则8'), name + '：缺穿壬段');
+    // 第一次评估（2026-12-01）判停止的规则不送进 AI；五行推理 v1 也不给穿壬的 AI 看
+    assert(!/  规则(1|2|3|4|9|10) /.test(m.user) && /规则 1、2、3、4、9、10 在第一次评估（2026-12-01）低于 AI 解读，判停止/.test(m.user), name + '：停止的规则不应进提示词');
+    assert(!m.user.includes('【五行推理 v1】') && !m.system.includes('五行推理 v1 一段'), name + '：五行推理不应进提示词');
     assert(m.user.includes('【旺衰与四害'), name + '：缺旺衰块');
     assert(/三传（.+）：初传/.test(m.user) && m.user.includes('四课：第一课'), name + '：提示词缺四课三传');
     assert(m.user.includes('六壬推理（照') && /发端门·初传：.*〔探原 61、63〕/.test(m.user) && m.system.includes('〔探原 N〕为袁树珊《大六壬探原》书页'), name + '：提示词缺六壬推理段或其纪律');
