@@ -175,7 +175,10 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     const name = sch === 'feipan' ? '飞盘' : '转盘';
     const other = sch === 'feipan' ? '转盘奇门·解断方法纲要' : '飞盘奇门·解断方法纲要';
     assert(m.system.includes('解断方法纲要') && !m.system.includes(other), name + '：纲要串派或缺失');
-    assert(m.user.includes('【穿壬·六壬层】') && m.user.includes('规则1') && m.user.includes('规则3') && m.user.includes('规则4') && m.user.includes('规则6') && m.user.includes('规则7') && m.user.includes('规则10'), name + '：缺穿壬段');
+    assert(m.user.includes('【穿壬·六壬层】') && m.user.includes('规则6') && m.user.includes('规则7') && m.user.includes('规则8'), name + '：缺穿壬段');
+    // 第一次评估（2026-12-01）判停止的规则不送进 AI；五行推理 v1 也不给穿壬的 AI 看
+    assert(!/  规则(1|2|3|4|9|10) /.test(m.user) && /规则 1、2、3、4、9、10 在第一次评估（2026-12-01）低于 AI 解读，判停止/.test(m.user), name + '：停止的规则不应进提示词');
+    assert(!m.user.includes('【五行推理 v1】') && !m.system.includes('五行推理 v1 一段'), name + '：五行推理不应进提示词');
     assert(m.user.includes('【旺衰与四害'), name + '：缺旺衰块');
     assert(/三传（.+）：初传/.test(m.user) && m.user.includes('四课：第一课'), name + '：提示词缺四课三传');
     assert(m.user.includes('六壬推理（照') && /发端门·初传：.*〔探原 61、63〕/.test(m.user) && m.system.includes('〔探原 N〕为袁树珊《大六壬探原》书页'), name + '：提示词缺六壬推理段或其纪律');
@@ -250,6 +253,9 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   // 影子追踪 v2：起盘时算好存进案例；准确率页有表；AI 提示词不带
   { const recs = await w.ChuanRenCases.store.list(), r0 = recs[recs.length - 1];
     assert(r0.shadow2 && r0.shadow2.v === 'liuren-shadow-v2' && r0.shadow2.N1 && r0.shadow2.N3 && r0.shadow2.S7A && r0.shadow2.S8A, '案例未存影子 v2');
+    assert(r0.shadow3 && r0.shadow3.v === 'chuanren-shadow-v3', '案例未存影子 v3');
+    assert(/影子追踪 v3/.test(d.getElementById('caseBody').textContent) && /Q1 失物/.test(d.getElementById('caseBody').textContent) && /Q2 健康/.test(d.getElementById('caseBody').textContent), '准确率页缺影子 v3');
+    assert(!/影子追踪 v3|Q1 失物|Q2 健康/.test((await AI.buildMessages(w._chuanrenCtx, '这次投资能赚钱吗')).user), 'AI 提示词带进了影子 v3');
     const body = d.getElementById('caseBody').textContent;
     assert(/影子追踪 v2/.test(body) && /N1 天干融合/.test(body) && /N3 迟速融合/.test(body) && /S7-A 初传合为成期/.test(body) && /S8-A 发用逢墓/.test(body) && /组合实验/.test(body), '准确率页缺影子 v2');
     const m2 = await AI.buildMessages(w._chuanrenCtx, '这次投资能赚钱吗');
@@ -331,7 +337,7 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   { d.getElementById('castBtn').click();
     for (let i = 0; i < 60 && !/用神旺不等于得财/.test(d.getElementById('xindePanel').textContent); i++) await sleep(50);
     const xp = d.getElementById('xindePanel');
-    assert(/用神旺不等于得财/.test(xp.textContent) && /单案·未经检验/.test(xp.textContent) && /相同之处/.test(xp.textContent), '复盘心得未列出：' + xp.textContent.slice(0, 200));
+    assert(/用神旺不等于得财/.test(xp.textContent) && /单案·未经检验/.test(xp.textContent) && /奇门、六壬相近|奇门相近/.test(xp.textContent) && /奇门·奇门同盘/.test(xp.textContent), '复盘心得未列出奇门同盘：' + xp.textContent.slice(0, 300));
     xp.querySelector('.xd-open').click();
     for (let i = 0; i < 40 && !d.querySelector('.case-card[open]'); i++) await sleep(50);
     assert(d.querySelector('.case-card[open]'), '「打开这个案例」未展开该案例');

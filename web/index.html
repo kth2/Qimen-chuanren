@@ -216,6 +216,11 @@
     details.tl-step > summary .tl-n { font-weight: normal; }
     details.tl-step:not([open]) { margin-top: 2px; }
     details.rule-why > summary { font-size: 12px; }
+    .es-tag { display: inline-block; font-size: 11px; border-radius: 4px; padding: 0 4px; margin-left: 4px; vertical-align: middle; }
+    .es-stop { color: #888; border: 1px solid #ccc; background: #f5f5f5; }
+    .es-pass { color: #3c763d; border: 1px solid #b2d8b0; background: #eef7ed; }
+    .es-go { color: #8a6d3b; border: 1px solid #e0c98f; background: #fcf8e3; }
+    tr.es-stopped td { color: #999; }
   </style>
 </head>
 <body>
@@ -425,7 +430,9 @@
   <script src="core/liuren/xinde.js"></script>
   <script src="core/liuren/shadow.js"></script>
   <script src="core/liuren/shadow2.js"></script>
+  <script src="core/shadow3.js"></script>
   <script src="core/rules.js"></script>
+  <script src="core/evalStatus.js"></script>
   <script src="vendor/qimen-pwa/core/calendar.js"></script>
   <script src="app.js"></script>
   <script src="vendor/qimen-pwa/calendar-ui.js"></script>
