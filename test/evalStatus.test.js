@@ -20,3 +20,12 @@ test('记下的判定与规格的判法相符（高 AI 5 点且 ≥55% 通过；
   const b = ES.EVAL1.basis;
   assert.ok(b.yesno >= 40 && b.pos >= 10 && b.neg >= 10, '第一次评估点须已到');
 });
+
+test('同题对比：只算规则出票且有 AI 结论的题；AI 按应验程度算对错', () => {
+  const CB = require('../core/casebook.js');
+  const mk = (id, vote, happened, verdict) => ({ id, createdAt: '2026-12-02T00:00:00Z', rulesVersion: '2.3.0', question: 'q' + id, ai: { answer: 'x' },
+    votes: [{ rule: 1, applicable: true, vote }], feedback: { archived: true, note: 'n' + id, verdict, labels: { type: 'yesno', want: 'hope', happened } } });
+  const recs = [mk(1, 1, 'yes', 'happened'), mk(2, 1, 'no', 'happened'), mk(3, -1, 'no', 'not_happened'), mk(4, 0, 'yes', 'happened')];
+  const v = CB.stats(recs, { rulesVersion: '2.3.0' }).rules[1].vsAi;
+  assert.deepEqual(v, { n: 3, rule: 2, ai: 2 });   // 应验＝AI 对：第 1、2 题 AI 对，第 3 题未应验
+});
