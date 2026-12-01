@@ -685,7 +685,10 @@
   }
 
   /* ---------- 排盘 ---------- */
+  // 从案例本载入的那一盘（loadCase 期间为真）；之后用户自己再排盘，就不再算是那一例
+  let _loading = false, _loaded = null;
   function cast() {
+    if (!_loading && _loaded) { _loaded = null; $('loadedNote').hidden = true; }
     $('secNav').hidden = false;
     updateMoreSum();
     const date = getDate(), juShu = getJuShuOverride();
@@ -867,8 +870,57 @@
   $('inNmZhi').addEventListener('change', () => { syncNianMing(); cast(); });
   $('inXingBie').addEventListener('change', cast);
   $('inOver60').addEventListener('change', cast);
+  /**
+   * 载入案例：照存档的起盘时间、派别、占类、问句、年命、性别、局重排这一盘，并显示存档的 AI 解读。
+   * 规则票、六壬推理按现行规则重算（与存档时可能不同）；AI 解读是存档原文，不重新调用模型。
+   * @returns { ok, same }  same＝重排出来的四柱与存档相符
+   */
+  function loadCase(c) {
+    const inp = (c && c.input) || {};
+    const m = String(inp.date || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+    if (!m) return { ok: false, why: '这一例没有起盘时间' };
+    _loading = true;
+    try {
+      school = inp.school === 'feipan' ? 'feipan' : 'zhuanpan';
+      [...$('schoolSeg').children].forEach((x) => x.classList.toggle('on', x.dataset.school === school));
+      $('inDate').value = m[1]; $('inTime').value = m[2];
+      $('aiQuestion').value = c.question || '';
+      // 占类：当时是自己选的，或现在自动判定会判成别的，就照存档选定
+      $('inDomain').value = '';
+      const hasOpt = [...$('inDomain').options].some((o) => o.value === inp.ui);
+      if (hasOpt && (inp.domainSource === 'explicit' || resolveDomain().ui !== inp.ui)) $('inDomain').value = inp.ui;
+      $('inNmGan').value = inp.nianMing ? inp.nianMing[0] : '';
+      fillNmZhi();
+      $('inNmZhi').value = inp.nianMing && inp.nianMing[1] ? inp.nianMing[1] : '';
+      syncNianMing();
+      $('inXingBie').value = inp.xingBie || '';
+      $('inOver60').checked = false;
+      // 局：存档的局名带「自定义」的，当时是手选的
+      const mj = String((c.chart && c.chart.juShu) || '').match(/^(阴|阳)遁(\d)局（自定义）/);
+      $('inJuShu').value = mj ? (mj[1] === '阴' ? 'yin' : 'yang') + '-' + mj[2] : '';
+      cast();
+      // 行年：存档没记「61 岁以上」，排出来的行年与存档不同就勾上再排
+      let ctx = window._chuanrenCtx;
+      if (inp.xingNian && ctx && ctx.res && ctx.res.xingNian !== inp.xingNian) { $('inOver60').checked = true; cast(); ctx = window._chuanrenCtx; }
+      const sz = (c.chart && c.chart.siZhu) || {};
+      const same = !!(ctx && ctx.pan && ctx.pan.siZhu && ctx.pan.siZhu.day === sz.day && ctx.pan.siZhu.time === sz.time);
+      if (ctx) ctx.loadedFrom = c.id;
+      _loaded = { id: c.id, question: c.question };
+      const q = String(c.question || '').replace(/\s+/g, ' ');
+      $('loadedText').textContent = `📂 已载入案例「${q.length > 40 ? q.slice(0, 40) + '…' : q}」（起盘 ${inp.date}${c.input.ui ? '，' + c.input.ui : ''}）。`
+        + '盘按当时的起盘时间重排，规则票与六壬推理按现行规则重算；AI 解读是存档原文。'
+        + (same ? '' : ' ⚠ 重排出来的四柱与存档不同，可能当时改过时间或局。');
+      $('loadedNote').hidden = false;
+      updateMoreSum();
+      if (window.ChuanRenAI && window.ChuanRenAI.showSaved) window.ChuanRenAI.showSaved(c);
+      jumpTo($('loadedNote'));   // 回到页面上方看盘
+      return { ok: true, same };
+    } finally { _loading = false; }
+  }
+  $('loadedBack').addEventListener('click', () => { setNow(); $('aiQuestion').value = ''; $('inDomain').value = ''; cast(); });
+
   // 供万年历调用：用某天排盘、把某年柱设为年命
-  window.ChuanRenApp = { cast, setNianMing };
+  window.ChuanRenApp = { cast, setNianMing, loadCase };
   window.CalendarHost = { cast, setNianMing };   // 万年历（vendor/qimen-pwa/calendar-ui.js）的宿主钩子
 
   fillNianMing(); setNow();

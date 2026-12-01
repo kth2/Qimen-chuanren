@@ -67,6 +67,11 @@
     const why = ai ? '（含 AI 解读）' : !last ? '（未含 AI 解读）' : !sameCtx ? '（盘已重排，未含旧盘的 AI 解读）' : '（问句已改，未含旧问句的 AI 解读）';
     let framing = '';
     try { framing = window.Framing ? window.Framing.detect(q).direction : ''; } catch (e) { framing = ''; }
+    // 从案例本载入的盘、问句没改：原案例已在案例本里，不另存一份
+    if (ctx.loadedFrom) {
+      const src = cache.find((x) => x.id === ctx.loadedFrom);
+      if (src && String(src.question || '').trim() === q) { $('caseSaveTag').textContent = '这一盘是从案例本载入的，原案例已在案例本里，不另存。'; return; }
+    }
     const rec = CB.makeRecord({ id: store.newId(now), now, ctx, question: q, ai, framing });
     try { await store.save(rec); $('caseSaveTag').textContent = '已存 ✓' + why; tab = 'open'; await refresh(); }
     catch (e) { $('caseSaveTag').textContent = e.message; }
@@ -304,6 +309,7 @@
       ${f && f.archived ? `<span class="tag ${f.verdict === 'happened' ? 'ok' : (f.verdict === 'not_happened' || f.verdict === 'opposite') ? 'bad' : ''}">${esc(CB.VERDICT_LABEL[f.verdict] || '已归档')}</span>`
         + (o == null ? '' : `<span class="tag">${o ? '如愿' : '不如愿'}</span>`) : '<span class="tag">待回填</span>'}</summary>
       <div class="muted" style="margin:4px 0;">四柱 ${esc(Object.values(c.chart.siZhu || {}).join(' '))}　${esc(c.chart.juShu || '')}　规则票 ${voteLine(c)}　五行v1 ${c.wuxing ? esc(c.wuxing.verdict) : '—'}</div>
+      <button type="button" class="btn case-load" data-load="${esc(c.id)}" title="照当时的起盘时间重排这一盘，并显示存档的 AI 解读">📂 载入盘局${c.ai ? '与 AI 解读' : ''}</button>
       ${c.ai ? `<details><summary class="muted">AI 解读（${esc(c.ai.model)}）</summary><div class="case-ai">${esc(c.ai.answer)}</div></details>` : ''}
       ${feedbackForm(c)}</details>`;
   }
@@ -475,6 +481,13 @@
   $('caseExportBtn').addEventListener('click', exportCases);
   $('caseImportInput').addEventListener('change', (e) => { if (e.target.files[0]) importCases(e.target.files[0]); e.target.value = ''; });
   $('caseBody').addEventListener('click', async (e) => {
+    const ld = e.target.closest('button[data-load]');
+    if (ld) {
+      const c = cache.find((x) => x.id === ld.dataset.load);
+      const r = c && window.ChuanRenApp && window.ChuanRenApp.loadCase ? window.ChuanRenApp.loadCase(c) : { ok: false, why: '载入失败' };
+      if (!r.ok) alert(r.why || '载入失败');
+      return;
+    }
     const dayBtn = e.target.closest('button[data-day]');
     if (dayBtn) {
       const box = dayBtn.closest('.fb'), c = cache.find((x) => x.id === box.dataset.id), d0 = c && askDayOf(c);

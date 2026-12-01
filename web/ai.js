@@ -375,5 +375,25 @@
   });
   document.querySelectorAll('[data-listmodels]').forEach((b) => b.addEventListener('click', () => listModelsFor(b.dataset.listmodels, b)));
   loadCfgForm();
-  window.ChuanRenAI = { buildMessages, DISCIPLINE, explainLine, TUTOR };
+  /** 载入案例时显示存档的 AI 解读（原文，不重新调用模型） */
+  function showSaved(rec) {
+    const a = rec && rec.ai;
+    $('aiOffChart').style.display = 'none';
+    $('aiAnswerBar').style.display = 'none';
+    if (!a || !a.answer) {
+      _raw = ''; $('aiAnswer').style.display = 'none';
+      window._lastAI = null;
+      $('aiStatus').textContent = '这一例存档时没有 AI 解读；可按「AI 解读此盘」重新解读。';
+      return;
+    }
+    _raw = `【案例存档的 AI 解读　模型：${a.model || '未记'}　录入于 ${String(rec.createdAt || '').slice(0, 10)}】\n\n` + a.answer;
+    _showRaw = false;
+    $('aiAnswer').style.display = 'block';
+    $('aiAnswer').classList.remove('ai-stale');
+    paint();
+    $('aiStatus').textContent = '这是存档时的 AI 解读（当时的规则与提示词）；要按现在的规则重新解读，按「AI 解读此盘」。';
+    window._lastAI = { ctx: window._chuanrenCtx, question: String(rec.question || '').trim(), answer: a.answer, model: a.model || '', fromCase: rec.id };
+  }
+
+  window.ChuanRenAI = { buildMessages, DISCIPLINE, explainLine, TUTOR, showSaved };
 })();

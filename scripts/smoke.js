@@ -385,6 +385,29 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   d.querySelector('#viewSeg button[data-view="qimen"]').click();
   assert(!d.querySelector('.cr-board') && d.querySelectorAll('#chart .gong').length === 9, '只看奇门：应无外圈');
   console.log('✓ 只看奇门：外圈收起');
+  // 载入盘局：照存档重排这一盘、显示存档的 AI 解读；问句没改不另存
+  { const recs = await w.ChuanRenCases.store.list(), r0 = recs.find((x) => x.ai && x.ai.answer);
+    assert(r0, '应有一例含 AI 解读的案例');
+    d.getElementById('inDate').value = '2020-01-01'; d.getElementById('inTime').value = '08:00'; d.getElementById('aiQuestion').value = '别的问句';
+    w.ChuanRenApp.cast(); await sleep(50);
+    await w.ChuanRenCases.openCase(r0.id); await sleep(50);
+    const lb = d.querySelector(`button[data-load="${r0.id}"]`);
+    assert(lb && /载入盘局与 AI 解读/.test(lb.textContent), '案例缺「载入盘局」按钮');
+    lb.click(); await sleep(100);
+    const ctx = w._chuanrenCtx;
+    assert(d.getElementById('inDate').value + ' ' + d.getElementById('inTime').value === r0.input.date, '起盘时间未载入');
+    assert(d.getElementById('aiQuestion').value === r0.question, '问句未载入');
+    assert(ctx.pan.siZhu.day === r0.chart.siZhu.day && ctx.pan.siZhu.time === r0.chart.siZhu.time && ctx.loadedFrom === r0.id, '重排的盘与存档不符');
+    assert(!d.getElementById('loadedNote').hidden && /已载入案例/.test(d.getElementById('loadedText').textContent), '缺载入提示');
+    assert(/案例存档的 AI 解读/.test(d.getElementById('aiAnswer').textContent) && d.getElementById('aiAnswer').textContent.replace(/\s+/g, '').includes(r0.ai.answer.replace(/[#*\s]/g, '').slice(0, 6)), '未显示存档的 AI 解读');
+    const n0 = (await w.ChuanRenCases.store.list()).length;
+    d.getElementById('caseSaveBtn').click(); await sleep(100);
+    assert((await w.ChuanRenCases.store.list()).length === n0 && /不另存/.test(d.getElementById('caseSaveTag').textContent), '载入的盘不应另存一份');
+    // 自己再排盘（改时间），就不再算是那一例
+    d.getElementById('loadedBack').click(); await sleep(50);
+    assert(d.getElementById('loadedNote').hidden && !w._chuanrenCtx.loadedFrom, '回到现在后应清掉载入状态');
+    d.querySelector('#caseTabSeg button[data-tab="stats"]').click(); await sleep(50);
+    console.log('✓ 载入盘局：照存档重排、显示存档 AI 解读、不重复存、回到现在'); }
 
   assert(!errors.length, '页面报错：' + errors.join(' / '));
   console.log('冒烟通过，无脚本报错。');
