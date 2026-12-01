@@ -46,3 +46,36 @@ test('复盘里点名的六壬条目随心得列出（旬空、贵人、六壬�
   const m = XD.match(XD.features(base), [r]);
   assert.deepEqual(m[0].notes.map((n) => n.itemId), ['xk', 'tl-fadian']);
 });
+
+// 奇门层（2026-12-01 起）：旧案例照起盘时间重排转盘，比盘象
+test('奇门盘象：同盘一项就够列出；伏吟、用神宫空亡记下', () => {
+  global.window = global.window || {};
+  require('../vendor/qimen-pwa/engine.bundle.js');
+  const QM = global.window.QM, WS = require('../vendor/qimen-pwa/core/wangshuai.js');
+  const XD = require('../core/liuren/xinde.js');
+  const cast = (iso) => QM.qimen.calculate(new Date(iso), { type: '四柱', method: '时家', purpose: '失物', location: '默认位置' });
+  const a = cast('2026-11-30T09:10:00+08:00'), b = cast('2026-11-30T10:40:00+08:00');   // 同一时辰
+  const fa = XD.qmFeatures({ chart: a, ws: WS.analyze(a), Y: '3', school: 'zhuanpan' });
+  const fb = XD.qmFeatures({ chart: b, ws: WS.analyze(b), Y: '3', school: 'zhuanpan' });
+  assert.ok(fa.some((x) => x.k.startsWith('qmPan:')) && fa.find((x) => x.k.startsWith('qmPan:')).k === fb.find((x) => x.k.startsWith('qmPan:')).k);
+  assert.equal(XD.qmFeatures({ chart: a, ws: WS.analyze(a), Y: '3', school: 'feipan' }).length, 0);
+  // 伏吟时辰：值符落本宫
+  const t0 = Date.parse('2026-03-01T00:30:00+08:00');
+  let fy = null;
+  for (let i = 0; i < 48 && !fy; i += 2) { const c = cast(new Date(t0 + i * 3600e3).toISOString()); if (String(c.zhiFuGong) === String(c.zhiFuYuanGong)) fy = c; }
+  assert.ok(XD.qmFeatures({ chart: fy, ws: WS.analyze(fy), Y: '1', school: 'zhuanpan' }).some((x) => x.k === 'fuyin'));
+  // 用神宫空亡
+  const w = WS.analyze(a), kg = ['1', '2', '3', '4', '6', '7', '8', '9'].find((g) => w.gongs[g].kongWang);
+  assert.ok(XD.qmFeatures({ chart: a, ws: w, Y: kg, school: 'zhuanpan' }).some((x) => x.k === 'yKong'));
+  // match：只奇门同盘、六壬不同（不同日柱）也列出，标「奇门」
+  const rec = { id: 'x', createdAt: '2026-11-01', review: { lesson: '心得', misreads: [{ basedOn: 'kw', why: '空亡看重了' }] },
+    chart: { siZhu: { day: '甲子', time: '丙寅' } }, liuren: { yueJiang: '子', xunKong: [] }, input: { ui: '财运' } };
+  const cur = XD.features({ riZhu: '乙丑', yueJiang: '卯', shiZhi: '午', xunKong: [], ui: '失物' });
+  const hit = XD.match(cur, [rec], { qm: fa, qmOf: () => fb });
+  assert.equal(hit.length, 1);
+  assert.deepEqual(hit[0].layers, ['奇门']);
+  assert.ok(hit[0].shared.some((s) => /^奇门·奇门同盘/.test(s)));
+  assert.deepEqual(hit[0].qmNotes.map((n) => n.itemId), ['kw']);
+  // 没给奇门层时与原先一样只比六壬
+  assert.equal(XD.match(cur, [rec]).length, 0);
+});

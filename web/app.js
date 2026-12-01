@@ -377,9 +377,26 @@
 
   /* ---------- 复盘心得（单案）：六壬盘象相近、已复盘的旧案例（core/liuren/xinde.js） ---------- */
   const HOW_LABEL = { overrated: '当时高估了', underrated: '当时低估了', missed: '当时漏看了', misread: '当时读错了' };
-  const ITEM_LABEL = (id) => ({ xk: '六壬旬空', gui: '贵人', sc: '三传', ke: '四课', r7: '规则 7 应期', r8: '规则 8 类神', r9: '规则 9 贵人互参', r10: '规则 10 我彼双读' }[id]
+  // 奇门条目：g1–g9 为宫，其余照复盘所用代号
+  const QM_ITEM = { yong: '用神', kw: '奇门空亡', ma: '马星', wx: '五行推理', zt: '值符值使', r1: '规则 1', r2: '规则 2', r3: '规则 3', r4: '规则 4', r5: '规则 5', r6: '规则 6' };
+  const ITEM_LABEL = (id) => (/^g[1-9]$/.test(id) ? GONG_LABEL(id.slice(1)) + '宫' : QM_ITEM[id]) || ({ xk: '六壬旬空', gui: '贵人', sc: '三传', ke: '四课', r7: '规则 7 应期', r8: '规则 8 类神', r9: '规则 9 贵人互参', r10: '规则 10 我彼双读' }[id]
     || (/^tl-/.test(id) ? '六壬推理·' + ({ keti: '课体', xianfeng: '先锋门', zhishi: '直事门', waishi: '外事门', neishi: '内事门', fadian: '发端门（初传）', yiyi: '移易门（中传）', guiji: '归计门（末传）', bianti: '变体门（年命）', de: '德', zhuanxiang: '占类专项', yingqi: '应期', he: '合看' }[id.slice(3)] || id.slice(3)) : id));
   let _xdSeq = 0;
+  // 旧案例的奇门盘象：照存档的起盘时间重排转盘（与起盘同一组选项），四柱与存档相符才用；按案例 id 缓存
+  const _qmCache = new Map();
+  function recQm(rec) {
+    if (_qmCache.has(rec.id)) return _qmCache.get(rec.id);
+    let f = null;
+    try {
+      const inp = rec.input || {}, sz = (rec.chart && rec.chart.siZhu) || {};
+      if (inp.school === 'zhuanpan' && inp.date) {
+        const c = QM.qimen.calculate(new Date(String(inp.date).replace(' ', 'T')), { type: '四柱', method: '时家', purpose: inp.ui || '综合', location: '默认位置' });
+        if (c.siZhu && c.siZhu.day === sz.day && c.siZhu.time === sz.time) f = XD.qmFeatures({ chart: c, ws: WS.analyze(c), Y: (rec.quYong || {}).Y, school: 'zhuanpan' });
+      }
+    } catch (e) { f = null; }
+    _qmCache.set(rec.id, f);
+    return f;
+  }
   async function renderXinDe(pan, res) {
     const host = $('xindePanel');
     if (!host) return;
@@ -393,20 +410,24 @@
     if (!reviewed.length) return;
     const cur = XD.features({ riZhu: pan.siZhu.day, yueJiang: res.yueJiang.yueJiang, shiZhi: pan.siZhu.time[1],
       xunKong: res.liuren.xunKong, ui: res.uiName || (window._chuanrenCtx || {}).ui, gui: !!((res.rules || []).find((x) => x.rule === 7) || {}).gui });
-    const hits = XD.match(cur, reviewed);
+    const qm = XD.qmFeatures ? XD.qmFeatures({ chart: pan, ws: WS.analyze(pan), Y: res.quYong && res.quYong.Y, school: res.school }) : [];
+    const hits = XD.match(cur, reviewed, { qm, qmOf: recQm });
     const VL = (window.ChuanRenCasebook && window.ChuanRenCasebook.VERDICT_LABEL) || {};
     const body = hits.length ? hits.map((h) => {
       const c = h.rec, f = c.feedback || {};
-      const notes = h.notes.map((n) => `<li>${esc(HOW_LABEL[n.how] || n.how)}「${esc(ITEM_LABEL(n.itemId))}」：${esc(n.why)}</li>`).join('');
+      const ns = [...(h.layers.includes('奇门') ? h.qmNotes || [] : []), ...(h.layers.includes('六壬') ? h.notes : [])];
+      const notes = ns.map((n) => `<li>${esc(HOW_LABEL[n.how] || n.how)}「${esc(ITEM_LABEL(n.itemId))}」：${esc(n.why)}</li>`).join('');
       return `<div class="xd-item"><div><b>${esc(String(c.question || '').replace(/\s+/g, ' ').slice(0, 60))}</b>
         <span class="muted">${esc(String(c.input.date || '').slice(0, 10))} · ${esc(c.input.ui || '')}${f.verdict ? ' · ' + esc(VL[f.verdict] || f.verdict) : ''}</span></div>
-        <div class="xd-shared">相同之处：${h.shared.map((s) => `<span class="tag">${esc(s)}</span>`).join('')}</div>
+        <div class="xd-shared"><b class="xd-layer">${h.layers.join('、')}相近</b> ${h.shared.map((s) => `<span class="tag">${esc(s)}</span>`).join('')}</div>
         <div>复盘心得：${esc(c.review.lesson)}</div>
         ${notes ? `<ul class="xd-notes">${notes}</ul>` : ''}
         <a href="#caseBody" class="xd-open" data-id="${esc(c.id)}">打开这个案例</a></div>`;
-    }).join('') : `<p class="muted">案例本里 ${reviewed.length} 个已复盘的案例，暂无与本盘六壬盘象相近的。</p>`;
+    }).join('') : `<p class="muted">案例本里 ${reviewed.length} 个已复盘的案例，暂无与本盘奇门或六壬盘象相近的。</p>`;
     host.innerHTML = `<div class="panel"><h3>复盘心得 <span class="exp-badge">单案·未经检验</span></h3>
-      <p class="muted" style="margin:0 0 6px;">从已做过 AI 复盘的旧案例里，找六壬盘象相近的（同占类、课体、初传末传落空、初传天将六亲、干上神对日干、贵人冲空，逐项比），把当时的心得列出来对照学习。
+      <p class="muted" style="margin:0 0 6px;">从已做过 AI 复盘的旧案例里，分奇门、六壬两层找盘象相近的，把当时的复盘心得列出来。
+      奇门层：同盘（同局同时辰）、同局、值符值使、用神宫的门星神与干加干、用神宫空亡入墓门迫击刑、伏吟反吟（旧案例照起盘时间重排转盘）。
+      六壬层：同占类、课体、初传末传落空、初传天将六亲、干上神对日干、贵人冲空。
       这些都是单个案例的事后总结，不是规则；同样的盘象下次未必同样应。</p>${body}</div>`;
     foldPanels(host);
     host.querySelectorAll('.xd-open').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.ChuanRenCases.openCase(a.dataset.id); }));

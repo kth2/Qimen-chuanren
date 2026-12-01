@@ -337,7 +337,7 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   { d.getElementById('castBtn').click();
     for (let i = 0; i < 60 && !/用神旺不等于得财/.test(d.getElementById('xindePanel').textContent); i++) await sleep(50);
     const xp = d.getElementById('xindePanel');
-    assert(/用神旺不等于得财/.test(xp.textContent) && /单案·未经检验/.test(xp.textContent) && /相同之处/.test(xp.textContent), '复盘心得未列出：' + xp.textContent.slice(0, 200));
+    assert(/用神旺不等于得财/.test(xp.textContent) && /单案·未经检验/.test(xp.textContent) && /奇门、六壬相近|奇门相近/.test(xp.textContent) && /奇门·奇门同盘/.test(xp.textContent), '复盘心得未列出奇门同盘：' + xp.textContent.slice(0, 300));
     xp.querySelector('.xd-open').click();
     for (let i = 0; i < 40 && !d.querySelector('.case-card[open]'); i++) await sleep(50);
     assert(d.querySelector('.case-card[open]'), '「打开这个案例」未展开该案例');
