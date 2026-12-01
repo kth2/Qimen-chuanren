@@ -731,7 +731,14 @@
           riZhu: pan.siZhu.day, xunKong: res.liuren.xunKong, Y: res.quYong && res.quYong.Y, domain: res.domain,
           yueZhi: String(pan.siZhu.month || '')[1], taiSui: String(pan.siZhu.year || '')[1] }) : null;
       } catch (e) { console.warn('[影子 v2] 算不出：', e.message); }
-      window._chuanrenCtx = { pan, res, school, date, ui, domainSource: dom.source, nianMing, xingNian: res.xingNian, xingBie: res.xingBie, domain: res.domain, engineCategory: engineCategoryOf(ui, school), dateStr: `${$('inDate').value} ${$('inTime').value}` , shadow2 };
+      // 影子追踪 v3（docs/SHADOW-v3.md）：失物空亡伏吟、健康芮虎；同样只记账
+      let shadow3 = null;
+      try {
+        const c1z = res.sanChuan && res.sanChuan.chuan[0], c1j = c1z ? res.sanChuan.liuren.jiangOf(c1z) : '';
+        const c1 = c1z ? { zhi: c1z, jiang: c1j, liuQin: XY.read(c1j, c1z, pan.siZhu.day[0]).liuQin } : null;
+        shadow3 = window.ChuanRenShadow3 ? window.ChuanRenShadow3.evaluate({ school: res.school, chart: pan, ws, Y: res.quYong && res.quYong.Y, domain: res.domain, c1 }) : null;
+      } catch (e) { console.warn('[影子 v3] 算不出：', e.message); }
+      window._chuanrenCtx = { pan, res, school, date, ui, domainSource: dom.source, nianMing, xingNian: res.xingNian, xingBie: res.xingBie, domain: res.domain, engineCategory: engineCategoryOf(ui, school), dateStr: `${$('inDate').value} ${$('inTime').value}` , shadow2, shadow3 };
       markAIStale();
     } catch (e) {
       renderBoard(pan, null);

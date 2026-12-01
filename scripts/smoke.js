@@ -253,6 +253,9 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   // 影子追踪 v2：起盘时算好存进案例；准确率页有表；AI 提示词不带
   { const recs = await w.ChuanRenCases.store.list(), r0 = recs[recs.length - 1];
     assert(r0.shadow2 && r0.shadow2.v === 'liuren-shadow-v2' && r0.shadow2.N1 && r0.shadow2.N3 && r0.shadow2.S7A && r0.shadow2.S8A, '案例未存影子 v2');
+    assert(r0.shadow3 && r0.shadow3.v === 'chuanren-shadow-v3', '案例未存影子 v3');
+    assert(/影子追踪 v3/.test(d.getElementById('caseBody').textContent) && /Q1 失物/.test(d.getElementById('caseBody').textContent) && /Q2 健康/.test(d.getElementById('caseBody').textContent), '准确率页缺影子 v3');
+    assert(!/影子追踪 v3|Q1 失物|Q2 健康/.test((await AI.buildMessages(w._chuanrenCtx, '这次投资能赚钱吗')).user), 'AI 提示词带进了影子 v3');
     const body = d.getElementById('caseBody').textContent;
     assert(/影子追踪 v2/.test(body) && /N1 天干融合/.test(body) && /N3 迟速融合/.test(body) && /S7-A 初传合为成期/.test(body) && /S8-A 发用逢墓/.test(body) && /组合实验/.test(body), '准确率页缺影子 v2');
     const m2 = await AI.buildMessages(w._chuanrenCtx, '这次投资能赚钱吗');

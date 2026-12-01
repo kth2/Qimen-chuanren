@@ -308,6 +308,23 @@
       ${feedbackForm(c)}</details>`;
   }
 
+  /** 影子追踪 v3（docs/SHADOW-v3.md）：奇门两条，比的是同批触发题上 AI 的对错 */
+  function shadow3Html() {
+    const S3 = window.ChuanRenShadow3;
+    if (!S3) return '';
+    const all = S3.stats(cache, CB), t = all.test;
+    const v = (x) => (x.verdict ? `<b>${x.verdict}</b>` : '<span class="muted">未到评估点</span>');
+    const row = (name, why, x, good) => `<tr><td>${name}<br><span class="muted">${why}</span></td>
+      <td>触发且有 AI 结论 ${x.n} 题：这条对 ${x.ruleRight}，AI 对 ${x.aiRight}<br><span class="muted">${x.next ? `离${x.next.label}：${x.n}／${x.next.fired}` : '两次评估都已到'}；共 ${x.total} 题，有标注 ${x.labeled}，触发 ${x.fired}</span></td>
+      <td>${v(x)}</td><td class="muted">${good}：触发 ${pct(x.goodRateFired)}，未触发 ${pct(x.goodRateRest)}</td></tr>`;
+    return `<h4 style="margin:14px 0 6px;">影子追踪 v3 <span class="muted" style="font-weight:normal;">（${esc(all.spec.frozenAt)} 冻结；此日起录入的案例；只记账，不投票、不改 AI 解读）</span></h4>
+      <div class="tbl-wrap"><table class="rule-table acc-table"><thead><tr><th>判法</th><th>检验集</th><th>判定</th><th>另记（不判定）</th></tr></thead><tbody>
+      ${row('Q1 失物：空亡、伏吟不作找不到', '用神宫奇门空亡，或星伏吟、门伏吟 → 记找得到', t.Q1, '找到')}
+      ${row('Q2 健康：芮乘白虎、用神宫门迫击刑凶格、初传蛇虎官鬼', '任一成立 → 记不如愿（病重、不好）', t.Q2, '如愿')}
+      </tbody></table></div>
+      <p class="muted">两条只在触发时出票。比的是同一批触发题上这条与 AI 解读谁对得多：这条比 AI 多对 ${Math.round(S3.MARGIN * 100)} 个百分点以上为通过，不比 AI 多对为停止，其余第一次继续、第二次停止。只用转盘。</p>`;
+  }
+
   /** 影子追踪 v2（docs/SHADOW-liuren-v2.md）：只记账，不投票、不进规则票、不改 AI 解读 */
   function shadow2Html() {
     const S2 = window.LiurenShadow2;
@@ -404,6 +421,7 @@
       <p class="muted">规则账本按版本分开：只计本版（v${esc(String((window.ChuanRenRules || {}).VERSION || '').split('.')[0])}）录入的案例；AI 与五行 v1 全计。</p>`;
     h += shadowHtml();
     h += shadow2Html();
+    h += shadow3Html();
     h += `<p class="muted">口径照冻结规格：平衡准确率＝如愿题判对率与不如愿题判对率的平均，瞎猜为 50%；弃权不计。
       判定只在到达评估点时给出：比 AI 结论高 5 个百分点以上且本身 ≥55% 为通过；低于 AI 结论为停止；其余第一次评估继续、第二次停止。</p>`;
     return h;
