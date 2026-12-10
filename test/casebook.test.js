@@ -200,3 +200,24 @@ test('规则 7 评估口径：检验集只计 2026-11-05 起录入；≥40 题�
   const s = CB.stats([mk(1, '2026-11-04T10:00:00.000Z', '子'), mk(2, '2026-11-06T10:00:00.000Z', '子'), mk(3, '2026-11-07T10:00:00.000Z', '丑')], { rulesVersion: '2.3.0' });
   assert.deepEqual([s.rule7.n, s.rule7.test.n, s.rule7.test.hit], [3, 2, 1]);
 });
+
+test('应期日期 v3：实况写了干支日，日柱须相符（防年份推错）；回填里的「今天」不认', () => {
+  global.window = global.window || {};
+  require('../vendor/qimen-pwa/engine.bundle.js');
+  const QM = global.window.QM;
+  const P = (d) => { const s = QM.qimen.calculate(new Date(d + 'T12:00'), { type: '四柱', method: '时家', purpose: '综合', location: '默认位置' }).siZhu; return { day: s.day, month: s.month }; };
+  const note = '丙午年戌月己巳日辰时早上7：40去世了 ，10月22日，跟姥姥当年去世时同一天。';
+  assert.match(CB.resolveDate({ date: '2023-10-22', gzMonth: '戌' }, note, '2023-08-10 08:21', P).reject, /己巳/);
+  assert.equal(CB.resolveDate({ date: '2026-10-22' }, note, '2023-08-10 08:21', P).date, '2026-10-22');
+  assert.match(CB.resolveDate({ date: '2026-11-03' }, '今天跌破$52。亏损10%。', '2026-11-03 15:29', P).reject, /找不到/);
+  assert.equal(CB.resolveDate({ date: '2026-11-26' }, 'B:当日戌时找到', '2026-11-26 18:04', P).date, '2026-11-26');
+});
+
+test('「与时间有无关系」v3 定义：有一问要等以后见分晓即算有关；失物问能否找到算有关；择日算无关', () => {
+  const u = CB.labelPrompt('钥匙能否找到？哪里找到？', '找到了').user;
+  assert.match(u, /只要有一问/);
+  assert.match(u, /失物问能否找到、何时找到都是 true/);
+  assert.match(u, /问择日/);
+  assert.doesNotMatch(u, /东西现在在哪/);   // v2 的这个例子把失物题带偏了
+  assert.equal(CB.FILL_V, 3);
+});

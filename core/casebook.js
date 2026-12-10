@@ -120,8 +120,9 @@
   /** 失物、行人另标的几项（影子 v2 的 S8-A）：物在不等于找回，人归不等于平安，分开问 */
   const S8_KEYS = { lost_item: ['wuZai', 'zhaoHui'], traveler: ['renGui', 'pingAn'] };
   const YNQ = ['yes', 'no', '?'];
-  /** AI 代填的版本：2 起另读实况里写明的应期日期。旧版代填的案例「补判」时会再判一次 */
-  const FILL_V = 2;
+  /** AI 代填的版本：2 起另读实况里写明的应期日期；3 改「与时间有无关系」的定义（v2 把失物、选择题多判成无关）。
+   *  旧版代填的案例「补判」时会再判一次 */
+  const FILL_V = 3;
 
   /** 标注员提示：只给问句与实况，不给盘与任何断语（同奇门 app 的盲标口径）。
    *  opts.domain：失物（lost_item）、行人（traveler）另标几项；opts.askDate：起盘日期（只用来推实况里「当天」「次日」与年份） */
@@ -144,8 +145,9 @@
         '1. isYesNo：主问是不是「某件事会不会发生／能不能成」的是非题。问何时、在哪里、多少、是什么、选哪个的为 false；一问兼有几问，只看主问。',
         '2. want：求测人盼这件事发生填 hope，怕它发生填 fear，看不出填 ?。注意问句是否问「会不会被……」「会不会出事」这类怕发生之事。',
         '3. happened：照实况，这件事发生了填 yes，没发生填 no，只发生一部分填 partial，实况没说清填 ?。不要推测。',
-        '4. timed：所问之事起盘时还没见分晓、要等以后哪一天才见结果的填 true（会不会成、何时来、能否找回、病何时好）。' +
-          '答案在起盘时已经定了的填 false：射覆、猜物，问现状或已发生之事（今天做了什么、是什么病、谁做的、东西现在在哪），问选哪个。看不出填 ?。',
+        '4. timed：问句里只要有一问，答案要等起盘之后才见分晓（会不会、能不能、何时、找不找得到、成不成、结果如何、病会怎样），就填 true。' +
+          '失物问能否找到、何时找到都是 true，哪怕同时问在哪里；附了选项的也照所问之事判。' +
+          '各问的答案在起盘时都已定了才填 false：射覆、猜物，问已发生之事（今天做了什么、哪天收到的、是什么病、谁做的），问现状、身份、性格、命理，问择日（哪天去办最好）。看不出填 ?。',
         '5. dir：实况明说了方向（东西所在、人所去、事发之处在哪个方向）才填，只能填北、东北、东、东南、南、西南、西、西北之一；' +
           '没说方向（只说「在沙发缝」「在公司」）填 ?，不要从地名或常识推方向。',
         ...(extra ? [extra[0], '实况没说清的一律填 ?，不要推测。'] : []),
@@ -185,7 +187,9 @@
   const DAY_MS = 864e5;
   const utc = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
   const isoOf = (t) => new Date(t).toISOString().slice(0, 10);
-  const REL = [[0, /当天|当日|今天|今日|当时|当晚|当场|即日/], [1, /次日|第二天|明天|翌日|隔天/], [2, /第三天|后天/]];
+  // 只认相对于所述之事的说法；「今天」「明天」在回填里多指写回填那天，不认
+  const REL = [[0, /当天|当日|当时|当晚|当场|即日/], [1, /次日|第二天|翌日|隔天/], [2, /第三天/]];
+  const GZ_DAY = /[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥](?=日)/g;
   /** 实况原文里有没有这一天的写法：月日（11月2号、11-24、8.28）、只写日（13号，限起盘当月或下月）、或与相隔天数相符的「当天」「次日」 */
   function dateInText(note, iso, askIso) {
     const t = String(note || ''), m = +iso.slice(5, 7), d = +iso.slice(8, 10);
@@ -203,17 +207,21 @@
    * 把 AI 读到的应期定成一天。pillarsOf(iso) → { day: 日柱, month: 月柱 }（由调用方用排盘引擎给，本模块不带历法）。
    * 收的条件（任一）：① 公历日期在实况原文里写得出来；② 实况写了干支日，且该日的日柱正是它。
    * 只有干支没有公历的：干支月＋干支日，在起盘后 400 天内找第一天；只有干支日不收（六十天一轮，定不到哪一天）。
-   * 早于起盘日的不收（问已发生之事）。返回 { date, dayZhi, how } 或 { reject }。
+   * 早于起盘日的不收（问已发生之事）。实况里写了干支日的，公历日期的日柱须是其中之一。
+   * 「当天」「次日」照起盘日推；「今天」「明天」不认（回填里多指写回填那天）。返回 { date, dayZhi, how } 或 { reject }。
    */
   function resolveDate(raw, note, askDate, pillarsOf) {
     if (!raw || typeof pillarsOf !== 'function') return null;
     const askIso = String(askDate || '').slice(0, 10), a = utc(askIso), t = String(note || '');
     const gzIn = raw.gz && t.includes(raw.gz), monIn = raw.gzMonth && t.includes(raw.gzMonth);
-    const okRange = (iso) => a == null || (utc(iso) >= a && utc(iso) - a <= 3 * 366 * DAY_MS);
+    const okRange = (iso) => a == null || (utc(iso) >= a && utc(iso) - a <= 6 * 366 * DAY_MS);
+    const noteDays = t.match(GZ_DAY) || [];
     if (raw.date) {
       if (!okRange(raw.date)) return { reject: '早于起盘或相隔太远' };
       let p; try { p = pillarsOf(raw.date) || {}; } catch (e) { p = {}; }
       if (raw.gz && p.day && p.day !== raw.gz) return { reject: '公历与干支对不上（' + raw.date + ' 是' + p.day + '日）' };
+      // 实况里写了干支日的，这一天的日柱得是其中之一（防年份推错：写了「己巳日」却推到别的年）
+      if (noteDays.length && p.day && !noteDays.includes(p.day)) return { reject: '实况所写干支日（' + noteDays.join('、') + '）没有一个是 ' + raw.date + '（' + p.day + '日）' };
       if (dateInText(t, raw.date, askIso)) return { date: raw.date, dayZhi: (p.day || '').charAt(1), how: '公历' };
       if (gzIn && p.day === raw.gz) return { date: raw.date, dayZhi: p.day.charAt(1), how: '干支' };
       return { reject: '实况原文里找不到这个日期' };
