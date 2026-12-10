@@ -12,7 +12,7 @@
  *   · 规则 5 只在方位题、且第二方位与奇门方位不同时计命中。
  *   · 同一次 AI 判读另标「题目与时间有没有关系」（feedback.aiFill.timed，可手改 feedback.timedSet）：判为无关的（射覆、问现状），填了实际应期也不进应期账本
  *     （规则 4、7 与影子 v2 的 N3、S7），照 v2.3「与时间无关的题留空」。又从实况里代填明说的方位与失物、行人几项（feedback.aiFill），
- *     你手填的一律优先。
+ *     你手填的一律优先。代填 v2 起另读实况里写明的应期日期（对得上日历与原文才收，resolveDate），手填应期空着时用它。
  *   · v2（规则 7–10）：规则 8 判「事是否发生」，对「实况发生／没发生」计分，不对如愿；规则 7 只计应期日支命中。
  *   · 规则账本按规则版本主号分开：v1 的账本不沿用到 v2（项目规则），故各规则只计与当前版本主号相同的记录；
  *     AI 基准与五行 v1 不受规则版本影响，照旧全计。
@@ -26,6 +26,36 @@
   const FORMAT = 'qimen-chuanren-casebook';
   const VERSION = '1.0.0';
   const EVAL = [{ n: 40, each: 10, label: '第一次评估' }, { n: 100, each: 25, label: '第二次（最后一次）评估' }];
+  /** 规则 7 的评估口径（kt 2026-12-10 定，见 docs/SPEC-v2.md「规则 7 评估」）：
+   *  检验集＝v2.3 定案之后录入的案例；同影子 S7：≥40 题第一次、≥100 题第二次；
+   *  命中 ≥ 瞎猜 1.5 倍且 p < 0.05 通过；命中不多于瞎猜期望停止；其余第一次继续、第二次停止 */
+  const R7_EVAL = { cutoff: '2026-11-05T00:00:00.000Z', points: [{ n: 40, label: '第一次评估' }, { n: 100, label: '第二次（最后一次）评估' }], ratio: 1.5, p: 0.05 };
+  /** 命中数至少为 k 的机会（各题瞎猜概率不同，逐题递推；同 shadow2.pAtLeast） */
+  function pAtLeast(ps, k) {
+    let dp = [1];
+    for (const q of ps) {
+      const nx = new Array(dp.length + 1).fill(0);
+      dp.forEach((v, i) => { nx[i] += v * (1 - q); nx[i + 1] += v * q; });
+      dp = nx;
+    }
+    return dp.slice(k).reduce((t, v) => t + v, 0);
+  }
+  /** 规则 7 检验集的成绩与判定。rows：[{ p: 该题瞎猜概率, hit: bool }] */
+  function judgeR7(rows) {
+    const n = rows.length, hit = rows.filter((r) => r.hit).length, ps = rows.map((r) => r.p);
+    const expect = ps.reduce((t, v) => t + v, 0);
+    const ratio = expect ? hit / expect : null, p = n ? pAtLeast(ps, hit) : null;
+    let reached = null;
+    for (const e of R7_EVAL.points) if (n >= e.n) reached = e;
+    let verdict = null;
+    if (reached) {
+      if (ratio >= R7_EVAL.ratio && p < R7_EVAL.p) verdict = '通过';
+      else if (hit <= expect) verdict = '停止';
+      else verdict = reached === R7_EVAL.points[1] ? '停止' : '继续';
+    }
+    return { n, hit, expect: +expect.toFixed(2), ratio: ratio == null ? null : +ratio.toFixed(2), p: p == null ? null : +p.toFixed(4),
+      reached, verdict, next: R7_EVAL.points.find((e) => n < e.n) || null };
+  }
 
   /** 排盘与穿壬结果 → 一条案例（只存复算和计分需要的，不存整张盘） */
   function makeRecord(o) {
@@ -90,11 +120,13 @@
   /** 失物、行人另标的几项（影子 v2 的 S8-A）：物在不等于找回，人归不等于平安，分开问 */
   const S8_KEYS = { lost_item: ['wuZai', 'zhaoHui'], traveler: ['renGui', 'pingAn'] };
   const YNQ = ['yes', 'no', '?'];
+  /** AI 代填的版本：2 起另读实况里写明的应期日期。旧版代填的案例「补判」时会再判一次 */
+  const FILL_V = 2;
 
   /** 标注员提示：只给问句与实况，不给盘与任何断语（同奇门 app 的盲标口径）。
-   *  opts.domain：失物（lost_item）、行人（traveler）另标几项 */
+   *  opts.domain：失物（lost_item）、行人（traveler）另标几项；opts.askDate：起盘日期（只用来推实况里「当天」「次日」与年份） */
   function labelPrompt(question, actual, opts) {
-    const dom = (opts || {}).domain;
+    const dom = (opts || {}).domain, ask = String((opts || {}).askDate || '').slice(0, 16);
     const extra = dom === 'lost_item'
       ? ['6. 失物另标三项：wuZai 东西还在吗（没被拿走、没毁掉）；zhaoHui 最后找回了吗；两项都填 yes|no|?。weiZhi 东西最后在哪里（十字内，实况没说填空串）。',
         ',"wuZai":"yes|no|?","zhaoHui":"yes|no|?","weiZhi":""']
@@ -106,6 +138,7 @@
       user: [
         '【问句】' + String(question || '').trim(),
         '【实况】' + String(actual || '').trim(),
+        ...(ask ? ['【起盘】' + ask] : []),
         '',
         '逐项标注：',
         '1. isYesNo：主问是不是「某件事会不会发生／能不能成」的是非题。问何时、在哪里、多少、是什么、选哪个的为 false；一问兼有几问，只看主问。',
@@ -116,7 +149,11 @@
         '5. dir：实况明说了方向（东西所在、人所去、事发之处在哪个方向）才填，只能填北、东北、东、东南、南、西南、西、西北之一；' +
           '没说方向（只说「在沙发缝」「在公司」）填 ?，不要从地名或常识推方向。',
         ...(extra ? [extra[0], '实况没说清的一律填 ?，不要推测。'] : []),
-        '只输出 JSON：{"isYesNo":true,"event":"所问之事（十字内）","want":"hope|fear|?","happened":"yes|no|partial|?","timed":"true|false|?","dir":"北…西北|?"' + (extra ? extra[1] : '') + '}',
+        '7. 应期：所问之事实际发生（见分晓）的那一天，实况写明了才填。yqDate 填公历 YYYY-MM-DD（年份照起盘推；实况说「当天」「次日」「第二天」照起盘日推）；' +
+          '实况写了干支日的，另把干支照抄进 yqGz（如 庚辰），写了干支月或月支的照抄进 yqGzMonth（如 戊戌、戌）。' +
+          '实况只说「亥月」「酉日」而定不到哪一天、事情没发生、问择日、问已发生之事（何日收到的）的，三项都填空串。不要推算，不要猜。',
+        '只输出 JSON：{"isYesNo":true,"event":"所问之事（十字内）","want":"hope|fear|?","happened":"yes|no|partial|?","timed":"true|false|?","dir":"北…西北|?"' + (extra ? extra[1] : '') +
+          ',"yqDate":"","yqGz":"","yqGzMonth":""}',
       ].join('\n'),
     };
   }
@@ -134,8 +171,62 @@
     if (DIR_GONG[dir]) { fill.dir = dir; fill.gong = DIR_GONG[dir]; }
     for (const k of S8_KEYS[(opts || {}).domain] || []) if (YNQ.includes(o[k])) fill[k] = o[k];
     if ((opts || {}).domain === 'lost_item' && typeof o.weiZhi === 'string' && o.weiZhi.trim()) fill.weiZhi = o.weiZhi.trim().slice(0, 20);
+    // 应期只收原样，日期要等 resolveDate 对过日历与实况原文才算数
+    const yq = {};
+    if (typeof o.yqDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(o.yqDate.trim())) yq.date = o.yqDate.trim();
+    if (typeof o.yqGz === 'string' && /^[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]$/.test(o.yqGz.trim())) yq.gz = o.yqGz.trim();
+    if (typeof o.yqGzMonth === 'string' && /^([甲乙丙丁戊己庚辛壬癸]?[子丑寅卯辰巳午未申酉戌亥])$/.test(o.yqGzMonth.trim())) yq.gzMonth = o.yqGzMonth.trim();
+    if (Object.keys(yq).length) fill.yqRaw = yq;
     return { ok: true, labels: { type: o.isYesNo ? 'yesno' : 'other', want: o.want, happened: o.happened,
       event: typeof o.event === 'string' ? o.event.slice(0, 20) : '' }, fill };
+  }
+
+  /* ---------- 应期日期：AI 从实况里读出的，要对得上日历与原文才收 ---------- */
+  const DAY_MS = 864e5;
+  const utc = (iso) => { const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+  const isoOf = (t) => new Date(t).toISOString().slice(0, 10);
+  const REL = [[0, /当天|当日|今天|今日|当时|当晚|当场|即日/], [1, /次日|第二天|明天|翌日|隔天/], [2, /第三天|后天/]];
+  /** 实况原文里有没有这一天的写法：月日（11月2号、11-24、8.28）、只写日（13号，限起盘当月或下月）、或与相隔天数相符的「当天」「次日」 */
+  function dateInText(note, iso, askIso) {
+    const t = String(note || ''), m = +iso.slice(5, 7), d = +iso.slice(8, 10);
+    if (new RegExp('(^|\\D)0?' + m + '\\s*[月\\-./／]\\s*0?' + d + '(?!\\d)').test(t)) return true;
+    const a = utc(askIso), b = utc(iso);
+    if (a != null) {
+      const am = +askIso.slice(5, 7), nextM = am % 12 + 1;
+      if ((m === am || m === nextM) && new RegExp('(^|[^\\d月.\\-/])0?' + d + '\\s*[号日]').test(t)) return true;
+      const lag = Math.round((b - a) / DAY_MS);
+      for (const [k, re] of REL) if (lag === k && re.test(t)) return true;
+    }
+    return false;
+  }
+  /**
+   * 把 AI 读到的应期定成一天。pillarsOf(iso) → { day: 日柱, month: 月柱 }（由调用方用排盘引擎给，本模块不带历法）。
+   * 收的条件（任一）：① 公历日期在实况原文里写得出来；② 实况写了干支日，且该日的日柱正是它。
+   * 只有干支没有公历的：干支月＋干支日，在起盘后 400 天内找第一天；只有干支日不收（六十天一轮，定不到哪一天）。
+   * 早于起盘日的不收（问已发生之事）。返回 { date, dayZhi, how } 或 { reject }。
+   */
+  function resolveDate(raw, note, askDate, pillarsOf) {
+    if (!raw || typeof pillarsOf !== 'function') return null;
+    const askIso = String(askDate || '').slice(0, 10), a = utc(askIso), t = String(note || '');
+    const gzIn = raw.gz && t.includes(raw.gz), monIn = raw.gzMonth && t.includes(raw.gzMonth);
+    const okRange = (iso) => a == null || (utc(iso) >= a && utc(iso) - a <= 3 * 366 * DAY_MS);
+    if (raw.date) {
+      if (!okRange(raw.date)) return { reject: '早于起盘或相隔太远' };
+      let p; try { p = pillarsOf(raw.date) || {}; } catch (e) { p = {}; }
+      if (raw.gz && p.day && p.day !== raw.gz) return { reject: '公历与干支对不上（' + raw.date + ' 是' + p.day + '日）' };
+      if (dateInText(t, raw.date, askIso)) return { date: raw.date, dayZhi: (p.day || '').charAt(1), how: '公历' };
+      if (gzIn && p.day === raw.gz) return { date: raw.date, dayZhi: p.day.charAt(1), how: '干支' };
+      return { reject: '实况原文里找不到这个日期' };
+    }
+    if (raw.gz && raw.gzMonth && gzIn && monIn && a != null) {
+      for (let x = a; x - a <= 400 * DAY_MS; x += DAY_MS) {
+        const iso = isoOf(x);
+        let p; try { p = pillarsOf(iso) || {}; } catch (e) { p = {}; }
+        if (p.day === raw.gz && (p.month === raw.gzMonth || (raw.gzMonth.length === 1 && String(p.month || '').charAt(1) === raw.gzMonth))) return { date: iso, dayZhi: raw.gz.charAt(1), how: '干支' };
+      }
+      return { reject: '起盘后 400 天内找不到' + raw.gzMonth + '月' + raw.gz + '日' };
+    }
+    return null;
   }
 
   /* ---------- 回填栏：你手填的优先，空着的才用 AI 代填（feedback.aiFill；AI 只看问句与实况） ---------- */
@@ -147,10 +238,25 @@
     if (f.timedSet === 'no') return false;
     return f.aiFill && typeof f.aiFill.timed === 'boolean' ? f.aiFill.timed : null;
   }
-  /** 应期账本收不收这题：填了实际应期，且没被判为与时间无关（看不出、还没判的照旧收） */
-  function yingQiOk(rec) {
+  /** 实际应期：手填优先，否则 AI 从实况读出、对过日历的日期 */
+  function dateOf(rec) {
     const f = (rec && rec.feedback) || {};
-    return !!(f.actualDayZhi || f.actualDate) && timedOf(rec) !== false;
+    return f.actualDate || (f.aiFill && f.aiFill.date) || '';
+  }
+  /** 实际应期的日支：手填了日期（或旧记录只有日支）用手填的，否则用 AI 代填的 */
+  function dayZhi(rec) {
+    const f = (rec && rec.feedback) || {};
+    if (f.actualDate || f.actualDayZhi) return f.actualDayZhi || '';
+    return (f.aiFill && f.aiFill.dayZhi) || '';
+  }
+  /** 手填的应期与实况里写的不同：返回实况所写那天（提醒用，不改计分） */
+  function dateConflict(rec) {
+    const f = (rec && rec.feedback) || {};
+    return f.actualDate && f.aiFill && f.aiFill.date && f.aiFill.date !== f.actualDate ? f.aiFill.date : '';
+  }
+  /** 应期账本收不收这题：有实际应期，且没被判为与时间无关（看不出、还没判的照旧收） */
+  function yingQiOk(rec) {
+    return !!(dayZhi(rec) || dateOf(rec)) && timedOf(rec) !== false;
   }
   /** 实际方位（宫数字串）：手填优先，否则 AI 从实况里读到的明说方向 */
   function gongOf(rec) {
@@ -171,7 +277,7 @@
     const f = (rec && rec.feedback) || {};
     if (!f.archived || !String(f.note || '').trim()) return '';
     if (!labels(rec)) return 'all';
-    if (!f.aiFill) return 'extra';
+    if (!f.aiFill || (f.aiFill.v || 1) < FILL_V) return 'extra';
     return '';
   }
 
@@ -262,26 +368,33 @@
     let d4 = { n: 0, hit: 0 };
     for (const r of done.filter(sameVer)) {
       const v = (r.votes || []).find((x) => x.rule === 4);
-      if (!v || !v.yingQi || !r.feedback.actualDayZhi || !yingQiOk(r)) continue;
-      d4.n++; if (r.feedback.actualDayZhi === v.mo) d4.hit++;
+      if (!v || !v.yingQi || !yingQiOk(r)) continue;
+      d4.n++; if (dayZhi(r) === v.mo) d4.hit++;
     }
     // 规则 7 应期：实际应期日支落在所取日支里算命中；瞎猜期望＝各题所取支数／12 之和
-    let d7 = { n: 0, hit: 0, expect: 0, untimed: 0, gui: { n: 0, hit: 0, expect: 0 } };
+    let d7 = { n: 0, hit: 0, expect: 0, untimed: 0, byAi: 0, gui: { n: 0, hit: 0, expect: 0 } };
+    const r7rows = [];
     for (const r of done.filter(sameVer)) {
       const v = (r.votes || []).find((x) => x.rule === 7);
       // v2.1 起规则 7 改为「奇门为主、六壬决胜」；旧法（四法等权）的记录不混进来
-      if (!v || v.method !== 'qimen-first' || !v.picks || !v.picks.length || !r.feedback.actualDayZhi) continue;
+      const z = dayZhi(r);
+      if (!v || v.method !== 'qimen-first' || !v.picks || !v.picks.length || !z) continue;
       if (!yingQiOk(r)) { d7.untimed++; continue; }   // 判为与时间无关（射覆、问现状），应期不计
-      d7.n++; d7.expect += v.picks.length / 12; if (v.picks.includes(r.feedback.actualDayZhi)) d7.hit++;
+      d7.n++; d7.expect += v.picks.length / 12; if (v.picks.includes(z)) d7.hit++;
+      if (String(r.createdAt || '') >= R7_EVAL.cutoff) r7rows.push({ p: v.picks.length / 12, hit: v.picks.includes(z) });
+      if (!r.feedback.actualDate && !r.feedback.actualDayZhi) d7.byAi++;
       // v2.3 贵人冲空单独记一栏：只看贵人之支一支，瞎猜期望每题 1/12
-      if (v.gui && v.gui.zhi) { d7.gui.n++; d7.gui.expect += 1 / 12; if (v.gui.zhi === r.feedback.actualDayZhi) d7.gui.hit++; }
+      if (v.gui && v.gui.zhi) { d7.gui.n++; d7.gui.expect += 1 / 12; if (v.gui.zhi === z) d7.gui.hit++; }
     }
     d7.expect = +d7.expect.toFixed(2); d7.gui.expect = +d7.gui.expect.toFixed(2);
+    d7.test = judgeR7(r7rows);
     const pending = done.filter((r) => needsLabel(r)).length;
+    const conflicts = done.filter((r) => dateConflict(r)).length;
     return { total: records.length, archived: done.length, yesno: yn.length, pos: truthPos, neg: truthNeg,
-      stage: st, ai, aiHit, unlabeled, pending, wuxing: wx, rules, rule5: d5, rule4YingQi: d4, rule7: d7 };
+      stage: st, ai, aiHit, unlabeled, pending, conflicts, wuxing: wx, rules, rule5: d5, rule4YingQi: d4, rule7: d7 };
   }
 
   return { FORMAT, VERSION, EVAL, VERDICT_LABEL, VERDICT_SCORE, makeRecord, labels, outcome, aiPred, happened,
-    labelPrompt, parseLabel, DIR_GONG, S8_KEYS, timedOf, yingQiOk, gongOf, s8Of, needsLabel, dedupe, score, stats };
+    R7_EVAL, judgeR7, labelPrompt, parseLabel, DIR_GONG, S8_KEYS, FILL_V, dateInText, resolveDate, timedOf, dateOf, dayZhi, dateConflict, yingQiOk, gongOf, s8Of, needsLabel,
+    dedupe, score, stats };
 });

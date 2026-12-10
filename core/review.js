@@ -111,10 +111,11 @@
         continue;
       }
       if (v.rule === 7) {
-        if (!v.picks || !v.picks.length || !f.actualDayZhi) { out.push({ id, label, result: '—', why: f.actualDayZhi ? '未给应期' : '未填实际应期' }); continue; }
+        const z = zhiStr(f);
+        if (!v.picks || !v.picks.length || !z) { out.push({ id, label, result: '—', why: z ? '未给应期' : '未填实际应期' }); continue; }
         if (untimed(f)) { out.push({ id, label, result: '—', why: '题目与时间无关，应期不计' }); continue; }
-        const hit = v.picks.includes(f.actualDayZhi);
-        out.push({ id, label, result: hit ? '对' : '错', why: '实际 ' + f.actualDayZhi + ' 日，所取 ' + v.picks.join('、') });
+        const hit = v.picks.includes(z);
+        out.push({ id, label, result: hit ? '对' : '错', why: '实际 ' + z + ' 日' + (f.actualDate || f.actualDayZhi ? '' : '（AI 从实况代填）') + '，所取 ' + v.picks.join('、') });
         continue;
       }
       if (v.verdict === '混') { out.push({ id, label, result: '—', why: '混，未投票' }); continue; }
@@ -129,6 +130,7 @@
 
   /** 回填栏：手填优先，空着的用 AI 代填（同 core/casebook.js 的 gongOf、timedOf；本模块不依赖它，故另写一份） */
   const gongStr = (f) => (f.actualGong ? String(f.actualGong) : f.aiFill && f.aiFill.gong ? String(f.aiFill.gong) : '');
+  const zhiStr = (f) => (f.actualDate || f.actualDayZhi ? f.actualDayZhi || '' : (f.aiFill && f.aiFill.dayZhi) || '');
   const untimed = (f) => (f.timedSet === 'no' || (f.timedSet !== 'yes' && f.aiFill && f.aiFill.timed === false));
 
   function actualText(rec) {
@@ -143,6 +145,7 @@
     }
     if (gongStr(f)) bits.push('实际方位：' + gongStr(f) + ' 宫' + (f.actualGong ? '' : '（AI 从实况代填）'));
     if (f.actualDate) bits.push('实际应期：' + f.actualDate + (f.actualDayZhi ? '（' + f.actualDayZhi + '日）' : ''));
+    else if (f.aiFill && f.aiFill.date) bits.push('实际应期：' + f.aiFill.date + (f.aiFill.dayZhi ? '（' + f.aiFill.dayZhi + '日）' : '') + '（AI 从实况代填）');
     return bits.join('\n');
   }
 

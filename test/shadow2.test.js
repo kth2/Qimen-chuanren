@@ -219,3 +219,10 @@ test('判为与时间无关的题（射覆、问现状）不进 S7、N3；S8-A �
   assert.equal(x.fired, 2);
   assert.equal(x.firedRate, 0.5);   // a 照 AI 记在，b 手填不在
 });
+
+test('S7：应期空着的用 AI 从实况代填的日期（日支与相隔天数都照它）', () => {
+  const recs = [mk(1, '2026-11-17T01:00:00.000Z', { date: '2026-11-20 10:00', aiFill: { timed: true, date: '2026-11-22', dayZhi: '酉' } })];
+  const s = SH2.stats(recs, CB, SH1).test.S7;
+  assert.equal(s.A.n, 1);
+  assert.equal(s.notSameDay.A.n, 1);   // 相隔 2 天
+});

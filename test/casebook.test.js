@@ -127,7 +127,7 @@ test('回填栏：手填优先，空着的用 AI 代填；判为与时间无关�
   assert.equal(CB.needsLabel(fb({})), 'all');
   assert.equal(CB.needsLabel(fb({ labels: { type: 'other' } })), 'extra');
   assert.equal(CB.needsLabel({ feedback: { archived: true, note: 'x', type: 'yesno', want: 'hope', happened: 'yes' } }), 'extra');   // 旧版手填
-  assert.equal(CB.needsLabel(fb({ labels: { type: 'other' }, aiFill: { timed: null } })), '');
+  assert.equal(CB.needsLabel(fb({ labels: { type: 'other' }, aiFill: { timed: null, v: CB.FILL_V } })), '');
   assert.equal(CB.needsLabel(fb({ note: '' })), '');
 
   // 规则 7、规则 4：与时间无关的不计，另记题数；规则 5：AI 代填的方位计入并标出
@@ -138,4 +138,65 @@ test('回填栏：手填优先，空着的用 AI 代填；判为与时间无关�
   assert.deepEqual([s.rule7.n, s.rule7.hit, s.rule7.untimed], [2, 2, 1]);
   assert.deepEqual([s.rule5.n, s.rule5.second, s.rule5.byAi], [1, 1, 1]);
   assert.equal(s.pending, 3);   // 三条都还没判是非题三项
+});
+
+test('应期日期：AI 读到的要对得上日历与实况原文才收（实测几种写法）', () => {
+  global.window = global.window || {};
+  require('../vendor/qimen-pwa/engine.bundle.js');
+  const QM = global.window.QM;
+  const P = (d) => { const s = QM.qimen.calculate(new Date(d + 'T12:00'), { type: '四柱', method: '时家', purpose: '综合', location: '默认位置' }).siZhu; return { day: s.day, month: s.month }; };
+  const R = (raw, note, ask) => CB.resolveDate(raw, note, ask, P);
+  assert.deepEqual(R({ date: '2026-11-02', gz: '庚辰' }, '11月2号戌月庚辰日谈成了。', '2026-09-22 13:27'), { date: '2026-11-02', dayZhi: '辰', how: '公历' });
+  assert.equal(R({ date: '2026-08-28' }, '8.28日（甲戌日申时）找到了', '2026-08-22').date, '2026-08-28');
+  assert.equal(R({ date: '2026-11-26' }, 'B:当日戌时找到', '2026-11-26 18:04').date, '2026-11-26');
+  assert.equal(R({ date: '2026-02-22' }, '第二天应凶。', '2026-02-21 10:26').date, '2026-02-22');
+  assert.equal(R({ date: '2026-11-11', gz: '己丑' }, '11号己丑日未时出生', '2026-11-10').date, '2026-11-11');   // 只写日，限当月下月
+  assert.deepEqual(R({ gz: '癸未', gzMonth: '戊戌' }, '戊戌月癸未日领证结婚。', '2026-08-01'), { date: '2026-11-05', dayZhi: '未', how: '干支' });
+  assert.equal(R({ gz: '丁丑', gzMonth: '丙申' }, '丙申月，丁丑日，酉时', '2026-08-19').date, '2026-08-31');
+  assert.equal(R({ date: '2023-07-31', gz: '庚寅' }, '庚寅日（六月十四）', '2023-07-20').how, '干支');       // 农历写法：靠日柱对上
+  assert.match(R({ date: '2026-05-13' }, '13号就到了', '2026-05-14').reject, /早于起盘/);                  // 问已发生之事
+  assert.match(R({ date: '2026-11-02', gz: '辛巳' }, '11月2号辛巳日', '2026-09-22').reject, /对不上/);
+  assert.match(R({ date: '2026-11-03' }, '11月2号谈成', '2026-09-22').reject, /找不到这个日期/);          // 编出来的不收
+  assert.equal(R({ gz: '辛酉' }, '辛酉日', '2026-10-09'), null);                                           // 只有干支日，定不到哪天
+  assert.equal(R({ gz: '甲申', gzMonth: '戊戌' }, '甲申日', '2026-11-03'), null);                          // 月不在原文里
+});
+
+test('应期：手填优先，空着用 AI 代填；手填与实况不同记一条提醒；旧版代填要补判', () => {
+  const fb = (o) => ({ feedback: Object.assign({ archived: true, note: 'x', labels: { type: 'other' } }, o) });
+  const a = { v: CB.FILL_V, timed: true, date: '2026-11-02', dayZhi: '辰' };
+  assert.equal(CB.dateOf(fb({ aiFill: a })), '2026-11-02');
+  assert.equal(CB.dayZhi(fb({ aiFill: a })), '辰');
+  assert.equal(CB.dayZhi(fb({ actualDate: '2026-10-29', actualDayZhi: '子', aiFill: a })), '子');
+  assert.equal(CB.dateConflict(fb({ actualDate: '2026-10-29', actualDayZhi: '子', aiFill: a })), '2026-11-02');
+  assert.equal(CB.dateConflict(fb({ actualDate: '2026-11-02', actualDayZhi: '辰', aiFill: a })), '');
+  assert.equal(CB.yingQiOk(fb({ aiFill: a })), true);
+  assert.equal(CB.needsLabel(fb({ aiFill: { timed: true } })), 'extra');   // v1 代填：再补判一次读应期
+  assert.equal(CB.needsLabel(fb({ aiFill: a })), '');
+  const r7 = (o) => Object.assign({ id: JSON.stringify(o), question: 'q' + JSON.stringify(o), rulesVersion: '2.3.0',
+    votes: [{ rule: 7, applicable: true, picks: ['辰'], method: 'qimen-first' }] }, fb(o));
+  const s = CB.stats([r7({ aiFill: a }), r7({ actualDate: '2026-10-29', actualDayZhi: '子', aiFill: a, note: 'y' })], { rulesVersion: '2.3.0' });
+  assert.deepEqual([s.rule7.n, s.rule7.hit, s.rule7.byAi, s.conflicts], [2, 1, 1, 1]);
+});
+
+test('标注员提示带起盘日期与应期一项', () => {
+  const p = CB.labelPrompt('能谈成吗', '11月2号谈成', { askDate: '2026-09-22 13:27' });
+  assert.match(p.user, /【起盘】2026-09-22 13:27/);
+  assert.match(p.user, /yqDate/);
+  const q = CB.parseLabel('{"isYesNo":true,"want":"hope","happened":"yes","timed":true,"yqDate":"2026-11-02","yqGz":"庚辰","yqGzMonth":"戌"}');
+  assert.deepEqual(q.fill.yqRaw, { date: '2026-11-02', gz: '庚辰', gzMonth: '戌' });
+  assert.equal(CB.parseLabel('{"isYesNo":true,"want":"hope","happened":"yes","yqDate":"11月2号","yqGz":"庚"}').fill.yqRaw, undefined);
+});
+
+test('规则 7 评估口径：检验集只计 2026-11-05 起录入；≥40 题才判；1.5 倍且 p<0.05 通过，不多于瞎猜停止', () => {
+  const rows = (n, hit, k) => Array.from({ length: n }, (_, i) => ({ p: k / 12, hit: i < hit }));
+  assert.equal(CB.judgeR7(rows(39, 39, 1)).verdict, null);                      // 未到 40
+  assert.equal(CB.judgeR7(rows(40, 10, 1)).verdict, '通过');                    // 10 对期望 3.33，3 倍
+  assert.equal(CB.judgeR7(rows(40, 3, 1)).verdict, '停止');                     // 3 ≤ 3.33
+  assert.equal(CB.judgeR7(rows(40, 5, 1)).verdict, '继续');                     // 1.5 倍但 p 不够小
+  assert.equal(CB.judgeR7(rows(100, 10, 1)).verdict, '停止');                   // 第二次：10 对 8.33，不到 1.5 倍即停止
+  const mk = (id, at, zhi) => ({ id, question: 'q' + id, createdAt: at, rulesVersion: '2.3.0',
+    votes: [{ rule: 7, applicable: true, picks: ['子'], method: 'qimen-first' }],
+    feedback: { archived: true, note: 'n' + id, actualDate: '2026-11-20', actualDayZhi: zhi } });
+  const s = CB.stats([mk(1, '2026-11-04T10:00:00.000Z', '子'), mk(2, '2026-11-06T10:00:00.000Z', '子'), mk(3, '2026-11-07T10:00:00.000Z', '丑')], { rulesVersion: '2.3.0' });
+  assert.deepEqual([s.rule7.n, s.rule7.test.n, s.rule7.test.hit], [3, 2, 1]);
 });

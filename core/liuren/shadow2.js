@@ -150,8 +150,8 @@
   const DAY = 864e5;
   const ymd = (s) => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
   /** 起盘到实际应期相隔几天；缺日期或应期早于起盘返回 null */
-  function lagOf(rec) {
-    const a = ymd((rec.input || {}).date), b = ymd((rec.feedback || {}).actualDate);
+  function lagOf(rec, date) {
+    const a = ymd((rec.input || {}).date), b = ymd(date != null ? date : (rec.feedback || {}).actualDate);
     if (a == null || b == null || b < a) return null;
     return Math.round((b - a) / DAY);
   }
@@ -216,6 +216,9 @@
   function one(pool, CB, SH1) {
     // 应期：判为与时间无关的题（射覆、问现状）不计，照 v2.3「与时间无关的题留空」；S8-A：你手填优先，空着的用 AI 代填
     const okDay = (r) => (CB.yingQiOk ? CB.yingQiOk(r) : true);
+    // 实际应期：手填优先，空着的用 AI 从实况读出、对过日历的日期
+    const zhiOf = (r) => (CB.dayZhi ? CB.dayZhi(r) : (r.feedback || {}).actualDayZhi);
+    const lag = (r) => lagOf(r, CB.dateOf ? CB.dateOf(r) : undefined);
     const s8 = (r) => (CB.s8Of ? CB.s8Of(r) : ((r.feedback || {}).s8 || {}));
     const withS = pool.map((r) => ({ r, s: recShadow(r) })).filter((x) => x.s);
     const out = {};
@@ -247,7 +250,7 @@
 
     // N3：对「起盘到应期相隔天数」
     {
-      const rows = withS.filter((x) => x.s.N3 && okDay(x.r)).map((x) => ({ n3: x.s.N3, lag: lagOf(x.r) })).filter((x) => x.lag != null);
+      const rows = withS.filter((x) => x.s.N3 && okDay(x.r)).map((x) => ({ n3: x.s.N3, lag: lag(x.r) })).filter((x) => x.lag != null);
       const pred = (k) => {
         const fast = rows.filter((x) => x.n3[k] === '速').map((x) => x.lag), slow = rows.filter((x) => x.n3[k] === '迟').map((x) => x.lag);
         return { fast: fast.length, slow: slow.length, abstain: rows.length - fast.length - slow.length, c: concord(fast, slow), medFast: median(fast), medSlow: median(slow) };
@@ -268,9 +271,9 @@
 
     // S7：对「实际应期日支」；与现行规则 7 同批题并列，含组合
     {
-      const rows = withS.filter((x) => x.r.feedback.actualDayZhi && okDay(x.r)).map((x) => {
+      const rows = withS.filter((x) => zhiOf(x.r) && okDay(x.r)).map((x) => {
         const v7 = (x.r.votes || []).find((v) => v.rule === 7 && v.method === 'qimen-first' && v.picks && v.picks.length);
-        return { x, zhi: x.r.feedback.actualDayZhi, r7: v7 ? v7.picks : null, lag: lagOf(x.r) };
+        return { x, zhi: zhiOf(x.r), r7: v7 ? v7.picks : null, lag: lag(x.r) };
       });
       const st = (f) => hitStats(rows.map((y) => ({ picks: f(y), zhi: y.zhi })).filter((y) => y.picks && y.picks.length));
       const uni = (...arrs) => { if (arrs.some((a) => !a)) return null; return [...new Set([].concat(...arrs))]; };
