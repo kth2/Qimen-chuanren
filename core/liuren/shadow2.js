@@ -214,6 +214,9 @@
   }
 
   function one(pool, CB, SH1) {
+    // 应期：判为与时间无关的题（射覆、问现状）不计，照 v2.3「与时间无关的题留空」；S8-A：你手填优先，空着的用 AI 代填
+    const okDay = (r) => (CB.yingQiOk ? CB.yingQiOk(r) : true);
+    const s8 = (r) => (CB.s8Of ? CB.s8Of(r) : ((r.feedback || {}).s8 || {}));
     const withS = pool.map((r) => ({ r, s: recShadow(r) })).filter((x) => x.s);
     const out = {};
 
@@ -244,7 +247,7 @@
 
     // N3：对「起盘到应期相隔天数」
     {
-      const rows = withS.filter((x) => x.s.N3).map((x) => ({ n3: x.s.N3, lag: lagOf(x.r) })).filter((x) => x.lag != null);
+      const rows = withS.filter((x) => x.s.N3 && okDay(x.r)).map((x) => ({ n3: x.s.N3, lag: lagOf(x.r) })).filter((x) => x.lag != null);
       const pred = (k) => {
         const fast = rows.filter((x) => x.n3[k] === '速').map((x) => x.lag), slow = rows.filter((x) => x.n3[k] === '迟').map((x) => x.lag);
         return { fast: fast.length, slow: slow.length, abstain: rows.length - fast.length - slow.length, c: concord(fast, slow), medFast: median(fast), medSlow: median(slow) };
@@ -265,7 +268,7 @@
 
     // S7：对「实际应期日支」；与现行规则 7 同批题并列，含组合
     {
-      const rows = withS.filter((x) => x.r.feedback.actualDayZhi).map((x) => {
+      const rows = withS.filter((x) => x.r.feedback.actualDayZhi && okDay(x.r)).map((x) => {
         const v7 = (x.r.votes || []).find((v) => v.rule === 7 && v.method === 'qimen-first' && v.picks && v.picks.length);
         return { x, zhi: x.r.feedback.actualDayZhi, r7: v7 ? v7.picks : null, lag: lagOf(x.r) };
       });
@@ -319,7 +322,7 @@
       const res = {};
       for (const [dom, key, sec] of [['lost_item', 'wuZai', 'zhaoHui'], ['traveler', 'renGui', 'pingAn']]) {
         const rows = withS.filter((x) => x.s.S8A && x.s.S8A.domain === dom);
-        const lab = (x, k) => { const v = ((x.r.feedback || {}).s8 || {})[k]; return v === 'yes' ? true : v === 'no' ? false : null; };
+        const lab = (x, k) => { const v = s8(x.r)[k]; return v === 'yes' ? true : v === 'no' ? false : null; };
         const L = rows.filter((x) => lab(x, key) !== null);
         const fired = L.filter((x) => x.s.S8A.fired).map((x) => lab(x, key)), rest = L.filter((x) => !x.s.S8A.fired).map((x) => lab(x, key));
         const rate = (a) => (a.length ? a.filter(Boolean).length / a.length : null);

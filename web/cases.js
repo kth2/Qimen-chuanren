@@ -98,15 +98,19 @@
         : `是非题 · ${esc(WANT_L[l.want] || '—')} · ${esc(HAP_L[l.happened] || '—')}`
           + (o == null ? '' : ` → <b>${o ? '如愿' : '不如愿'}</b>`);
     const by = !l ? '' : l.by === 'manual' ? '（你改过）' : l.by === 'legacy' ? '（旧版手填）' : '（AI 只看问句与实况代标）';
+    const tm = CB.timedOf(c), tmSrc = f.timedSet ? '（你改过）' : f.aiFill ? '（AI 判）' : '';
+    const tmTxt = tm === false ? `<div>题目与时间无关 <span class="muted">${tmSrc}</span>：${f.actualDate ? '<b>这题填的实际应期不进应期账本</b>' : '应期不计'}</div>`
+      : tm === true ? `<div class="muted">问以后才见分晓之事 ${tmSrc}：实际应期计入应期账本</div>` : '';
     const sel = (k, opts, cur) => `<select data-lab="${k}">${opts.map(([v, t]) => `<option value="${v}"${cur === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-    return `<div class="lab">自动判读：${head} <span class="muted">${by}</span>
+    return `<div class="lab">自动判读：${head} <span class="muted">${by}</span>${tmTxt}
       <details class="lab-edit"><summary class="muted">判读不对？改一下</summary>
         ${sel('type', [['yesno', '是非题'], ['other', '非是非题']], l ? l.type : 'yesno')}
         ${sel('want', [['hope', '盼它发生'], ['fear', '怕它发生'], ['?', '看不出']], l ? l.want : (c.framing === 'adverse' ? 'fear' : 'hope'))}
         ${sel('happened', [['yes', '发生了'], ['no', '没发生'], ['partial', '部分发生'], ['?', '不清楚']], l ? l.happened : '?')}
+        ${sel('timed', [['', '与时间有无关系：照 AI'], ['yes', '问以后的事（应期计入）'], ['no', '与时间无关（应期不计）']], f.timedSet || '')}
         <button class="btn" data-act="label-save" style="padding:2px 8px;font-size:12px;">保存判读</button>
         <button class="btn" data-act="relabel" style="padding:2px 8px;font-size:12px;background:#666;">请 AI 重新判读</button>
-        <div class="muted" style="font-size:11px;">这三项只用来给规则计分：规则的 +1 说的是「如愿」，所以要知道你是盼还是怕、事情发生没有。</div>
+        <div class="muted" style="font-size:11px;">前三项只用来给规则计分：规则的 +1 说的是「如愿」，所以要知道你是盼还是怕、事情发生没有。第四项定这题的实际应期进不进应期账本：射覆、问现状之类与时间无关的题不进。</div>
       </details></div>`;
   }
   /** 影子 v2 的 S8-A：失物、行人另标三项／两项。物在不等于找回，人归不等于平安，分开问 */
@@ -118,11 +122,13 @@
     const dom = window.LiurenShadow2 ? window.LiurenShadow2.domainOf(c) : (c.input || {}).domain;
     const qs = S8_Q[dom];
     if (!qs) return '';
-    const v = ((c.feedback || {}).s8) || {};
-    const sel = (k) => `<select data-s8="${k}">${[['', '未填'], ['yes', '是'], ['no', '否'], ['?', '不知道']].map(([x, t]) => `<option value="${x}"${v[k] === x ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-    const loc = dom === 'lost_item' ? `<div>东西在哪里（选填） <input data-s8="weiZhi" value="${esc(v.weiZhi || '')}" style="width:60%;"></div>` : '';
+    const v = ((c.feedback || {}).s8) || {}, a = ((c.feedback || {}).aiFill) || {};
+    const YN = { yes: '是', no: '否', '?': '不知道' };
+    const hint = (k) => (!v[k] && a[k] ? ` <span class="muted ai-fill">AI 代填：${esc(YN[a[k]] || a[k])}</span>` : '');
+    const sel = (k) => `<select data-s8="${k}">${[['', a[k] ? '照 AI' : '未填'], ['yes', '是'], ['no', '否'], ['?', '不知道']].map(([x, t]) => `<option value="${x}"${v[k] === x ? ' selected' : ''}>${t}</option>`).join('')}</select>${hint(k)}`;
+    const loc = dom === 'lost_item' ? `<div>东西在哪里（选填） <input data-s8="weiZhi" value="${esc(v.weiZhi || '')}" placeholder="${esc(a.weiZhi ? 'AI 代填：' + a.weiZhi : '')}" style="width:60%;"></div>` : '';
     return `<div class="s8" style="margin:6px 0;padding:6px;border:1px dashed #bbb;border-radius:6px;">
-      <div class="muted" style="font-size:11px;">影子追踪 v2 用（${dom === 'lost_item' ? '失物' : '行人'}）：几项分开填，不知道就选不知道。</div>
+      <div class="muted" style="font-size:11px;">影子追踪 v2 用（${dom === 'lost_item' ? '失物' : '行人'}）：几项分开填，不知道就选不知道。空着的由 AI 只看实况代填，不对再改。</div>
       ${qs.map(([k, t]) => `<div>${t} ${sel(k)}</div>`).join('')}${loc}</div>`;
   }
   function feedbackForm(c) {
@@ -138,7 +144,7 @@
         <button class="btn" type="button" data-day="1" style="padding:1px 6px;font-size:12px;background:#666;">次日</button>` : ''}
         <div class="muted" style="font-size:11px;">实际应期＝事情发生的那一天，不是今天回填的日子；问题与时间无关（射覆、是什么病……）就留空。规则 7 的应期命中靠它计。</div>
         ${s8Fields(c)}
-        实际方位 <select data-k="gong"><option value="">不适用</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((g) => `<option value="${g}" ${String(f.actualGong) === String(g) ? 'selected' : ''}>${GONG[g]}</option>`).join('')}</select>
+        实际方位 <select data-k="gong"><option value="">${f.aiFill && f.aiFill.gong ? '照 AI' : '不适用'}</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((g) => `<option value="${g}" ${String(f.actualGong) === String(g) ? 'selected' : ''}>${GONG[g]}</option>`).join('')}</select>${!f.actualGong && f.aiFill && f.aiFill.gong ? ` <span class="muted ai-fill">AI 从实况代填：${esc(f.aiFill.dir)}（${GONG[f.aiFill.gong]}）</span>` : ''}
       </details>
       <button class="btn" data-act="archive" style="padding:4px 12px;font-size:13px;">${f.archived ? '更新' : '回填并归档'}</button>
       <button class="btn" data-act="del" style="padding:4px 12px;font-size:13px;background:#a94442;">删除</button>
@@ -159,27 +165,53 @@
     const date = box.querySelector('[data-k="date"]').value;
     const note = box.querySelector('[data-k="note"]').value.trim();
     const o = old || {};
-    // 实况改了，旧判读就作废（手改过的也一样——依据变了），归档后重新判读
-    const keepLabels = o.labels && String(o.note || '').trim() === note;
+    // 实况改了，旧判读与 AI 代填就作废（手改过的判读也一样——依据变了），归档后重新判读
+    const keepLabels = String(o.note || '').trim() === note;
     return Object.assign({}, o, { verdict: vd ? vd.value : '', note,
       actualGong: box.querySelector('[data-k="gong"]').value, actualDate: date, actualDayZhi: dayZhiOf(date),
-      labels: keepLabels ? o.labels : null, archived: true, s8: readS8(box, o.s8) });
+      labels: keepLabels ? o.labels : null, aiFill: keepLabels ? (o.aiFill || null) : null, timedSet: keepLabels ? (o.timedSet || '') : '', archived: true, s8: readS8(box, o.s8) });
   }
 
-  /** AI 标注员：只看问句与实况，判是非题、盼怕、是否发生。失败不阻断归档，只是这条暂不计分 */
-  async function autoLabel(c, tag) {
-    if (typeof LLM === 'undefined') { tag('AI 未设置，判读请在「判读不对？改一下」里手填'); return c; }
+  /** AI 标注员：只看问句与实况，判是非题、盼怕、是否发生，并判题目与时间有无关系、代填实况里明说的方位与失物行人几项。
+   *  失败不阻断归档，只是这条暂不计分。mode＝'extra'：三项已有（可能是你手改的），只补题型与代填，不动三项 */
+  async function autoLabel(c, tag, mode) {
+    if (typeof LLM === 'undefined') { tag('AI 未设置，判读请在「判读不对？改一下」里手填'); return false; }
     tag('AI 判读中（只看问句与实况）…');
     try {
-      const pr = CB.labelPrompt(c.question, c.feedback.note);
-      const p = CB.parseLabel(await LLM.chat(pr.system, pr.user, null, (m) => tag(m)));
-      if (!p.ok) { tag('判读失败：' + p.error + '，可按「请 AI 重新判读」或手填'); return c; }
+      const dom = window.LiurenShadow2 ? window.LiurenShadow2.domainOf(c) : (c.input || {}).domain;
+      const pr = CB.labelPrompt(c.question, c.feedback.note, { domain: dom });
+      const p = CB.parseLabel(await LLM.chat(pr.system, pr.user, null, (m) => tag(m)), { domain: dom });
+      if (!p.ok) { tag('判读失败：' + p.error + '，可按「请 AI 重新判读」或手填'); return false; }
       const u = (LLM.lastUsed && LLM.lastUsed()) || LLM.info();
-      c.feedback.labels = Object.assign(p.labels, { by: 'ai', model: u ? `${u.provider}/${u.model}` : '', at: new Date().toISOString() });
+      const stamp = { by: 'ai', model: u ? `${u.provider}/${u.model}` : '', at: new Date().toISOString() };
+      if (mode !== 'extra') c.feedback.labels = Object.assign(p.labels, stamp);
+      c.feedback.aiFill = Object.assign(p.fill, stamp);
       await store.save(c);
       tag('');
-    } catch (e) { tag('判读失败：' + (e.message || e) + '；可稍后按「请 AI 重新判读」'); }
-    return c;
+      return true;
+    } catch (e) { tag('判读失败：' + (e.message || e) + '；可稍后按「请 AI 重新判读」'); return false; }
+  }
+
+  /** 旧案例补判：逐条补上缺的判读（缺三项的全判；三项已有的只补题型与代填，不动你改过的三项） */
+  let fillRun = null, fillMsg = '';
+  async function backfill(btn, out) {
+    if (fillRun) { fillRun.stop = true; btn.textContent = '停止中…'; return; }
+    const todo = cache.filter((c) => CB.needsLabel(c));
+    if (!todo.length) { out.textContent = '都已判读'; return; }
+    fillRun = { stop: false };
+    btn.textContent = '停止';
+    let ok = 0, bad = 0;
+    for (const c of todo) {
+      if (fillRun.stop) break;
+      out.textContent = `补判 ${ok + bad + 1}／${todo.length}…`;
+      const r = await autoLabel(c, () => {}, CB.needsLabel(c) === 'all' ? 'all' : 'extra');
+      if (r) ok++; else bad++;
+      if (bad >= 3 && !ok) break;   // 一开始就连败三条，多半是 AI 没设好或超额，先停
+    }
+    const stopped = fillRun.stop;
+    fillRun = null;
+    fillMsg = `补判完：成功 ${ok}，失败 ${bad}${stopped ? '（已停）' : ''}${bad ? '。失败的多半是 AI 一时没回或超额，稍后再按一次即可' : ''}`;
+    await refresh();
   }
 
   /* ---------- AI 复盘 ----------
@@ -413,6 +445,9 @@
     let h = `<p>AI 解读应验：${s.aiHit.n} 条，完全应验 ${hc.happened}、部分 ${hc.partial}、未应验 ${hc.not_happened}、相反 ${hc.opposite}；
       应验分 <b>${s.aiHit.avg == null ? '—' : (s.aiHit.avg * 100).toFixed(1) + '%'}</b> <span class="muted">（完全 1、部分 0.5，同奇门 app）</span></p>`;
     h += `<p>已归档 ${s.archived} 条（去重后），其中可计分的是非题 ${s.yesno} 题：如愿 ${s.pos}、不如愿 ${s.neg}。${s.unlabeled ? `<br><span class="muted">还有 ${s.unlabeled} 条没判读（AI 未设置或判读失败），暂不进规则计分。</span>` : ''}<br>${nextTxt}。</p>`;
+    if (s.pending) h += `<p class="fill-box">有 ${s.pending} 条旧案例还没让 AI 判「题目与时间有无关系」、代填方位与失物行人几项（AI 只看问句与实况；你手填过的不动）。
+      <button class="btn" id="fillBtn" style="padding:2px 10px;font-size:12px;">补判这 ${s.pending} 条</button> <span class="muted" id="fillOut">${esc(fillMsg)}</span></p>`;
+    else if (fillMsg) h += `<p class="fill-box muted" id="fillOut">${esc(fillMsg)}</p>`;
     h += `<div class="tbl-wrap"><table class="rule-table acc-table"><thead><tr><th>判断</th><th>题数</th><th>平衡准确率</th><th>准确率</th><th>同题对比<br><span class="muted" style="font-weight:normal;">规则对／AI 对</span></th><th>判定</th></tr></thead><tbody>`;
     h += `<tr><td>AI 结论（奇门为主，基准；方向由应验程度推出）</td><td>${s.ai.n}</td><td>${pct(s.ai.balanced)}</td><td>${pct(s.ai.acc)}</td><td class="muted">—</td><td class="muted">—</td></tr>`;
     h += `<tr><td>五行推理 v1</td><td>${s.wuxing.n}</td><td>${pct(s.wuxing.balanced)}</td><td>${pct(s.wuxing.acc)}</td><td class="muted">—</td><td class="muted">参照</td></tr>`;
@@ -421,9 +456,9 @@
       h += `<tr><td>规则 ${k} ${RULE_NAME[k]}</td><td>${r.n}</td><td>${pct(r.balanced)}</td><td>${pct(r.acc)}</td><td>${r.vsAi && r.vsAi.n ? `${r.vsAi.rule}／${r.vsAi.ai}<span class="muted">（${r.vsAi.n} 题）</span>` : '—'}</td><td>${r.verdict ? `<b>${r.verdict}</b>` : '<span class="muted">未到评估点</span>'}${ES && ES.statusOf(k) ? `<div class="muted">第一次评估：${ES.statusOf(k)}</div>` : ''}</td></tr>`;
     }
     h += `</tbody></table></div>`;
-    h += `<p style="margin-top:8px;">规则 5 方位（只计第二方位与奇门方位不同的方位题）：${s.rule5.n} 题，第二方位命中 ${s.rule5.second}，奇门方位命中 ${s.rule5.qimen}。<br>
+    h += `<p style="margin-top:8px;">规则 5 方位（只计第二方位与奇门方位不同的方位题）：${s.rule5.n} 题${s.rule5.byAi ? `（其中 ${s.rule5.byAi} 题由 AI 从实况代填）` : ''}，第二方位命中 ${s.rule5.second}，奇门方位命中 ${s.rule5.qimen}。<br>
       规则 4 应期候选（末传支日）：${s.rule4YingQi.n} 题有实际应期，命中 ${s.rule4YingQi.hit}。<br>
-      规则 7 应期融合·穿壬：${s.rule7.n} 题有实际应期，命中 ${s.rule7.hit}（瞎猜期望 ${s.rule7.expect}）。<br>
+      规则 7 应期融合·穿壬：${s.rule7.n} 题有实际应期，命中 ${s.rule7.hit}（瞎猜期望 ${s.rule7.expect}）${s.rule7.untimed ? `；另有 ${s.rule7.untimed} 题判为与时间无关，应期不计` : ''}。<br>
       其中 v2.3 贵人冲空（单看贵人之支）：${s.rule7.gui.n} 题，命中 ${s.rule7.gui.hit}（瞎猜期望 ${s.rule7.gui.expect}）。</p>
       <p class="muted">规则账本按版本分开：只计本版（v${esc(String((window.ChuanRenRules || {}).VERSION || '').split('.')[0])}）录入的案例；AI 与五行 v1 全计。</p>`;
     h += shadowHtml();
@@ -483,6 +518,8 @@
   $('caseExportBtn').addEventListener('click', exportCases);
   $('caseImportInput').addEventListener('change', (e) => { if (e.target.files[0]) importCases(e.target.files[0]); e.target.value = ''; });
   $('caseBody').addEventListener('click', async (e) => {
+    const fb0 = e.target.closest('#fillBtn');
+    if (fb0) { await backfill(fb0, document.getElementById('fillOut')); return; }
     const ld = e.target.closest('button[data-load]');
     if (ld) {
       const c = cache.find((x) => x.id === ld.dataset.load);
@@ -506,6 +543,7 @@
     if (btn.dataset.act === 'label-save') {
       const v = (k) => box.querySelector(`[data-lab="${k}"]`).value;
       c.feedback.labels = { type: v('type'), want: v('want'), happened: v('happened'), by: 'manual', at: new Date().toISOString() };
+      c.feedback.timedSet = v('timed');
       c.updatedAt = new Date().toISOString();
       try { await store.save(c); await refresh(); } catch (err) { alert(err.message); }
       return;
@@ -526,7 +564,8 @@
     }
     c.feedback = fb; c.updatedAt = new Date().toISOString();
     try { await store.save(c); } catch (err) { alert(err.message); return; }
-    if (!c.feedback.labels) await autoLabel(c, tag);
+    const need = CB.needsLabel(c);
+    if (need) await autoLabel(c, tag, need);
     await refresh();
   });
 

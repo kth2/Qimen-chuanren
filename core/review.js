@@ -104,13 +104,15 @@
     for (const v of rec.votes || []) {
       const id = 'r' + v.rule, label = '规则' + v.rule + ' ' + (RULE_NAME[v.rule] || '');
       if (v.rule === 5) {
-        if (!v.applicable || !f.actualGong) { out.push({ id, label, result: '—', why: f.actualGong ? '弃权' : '未填实际方位' }); continue; }
-        const g = Number(f.actualGong), hit = (v.secondGongs || []).includes(g);
-        out.push({ id, label, result: hit ? '对' : '错', why: '实际 ' + g + ' 宫，第二方位 ' + (v.secondGongs || []).join('、') });
+        const gs = gongStr(f);
+        if (!v.applicable || !gs) { out.push({ id, label, result: '—', why: gs ? '弃权' : '未填实际方位' }); continue; }
+        const g = Number(gs), hit = (v.secondGongs || []).includes(g);
+        out.push({ id, label, result: hit ? '对' : '错', why: '实际 ' + g + ' 宫' + (f.actualGong ? '' : '（AI 从实况代填）') + '，第二方位 ' + (v.secondGongs || []).join('、') });
         continue;
       }
       if (v.rule === 7) {
         if (!v.picks || !v.picks.length || !f.actualDayZhi) { out.push({ id, label, result: '—', why: f.actualDayZhi ? '未给应期' : '未填实际应期' }); continue; }
+        if (untimed(f)) { out.push({ id, label, result: '—', why: '题目与时间无关，应期不计' }); continue; }
         const hit = v.picks.includes(f.actualDayZhi);
         out.push({ id, label, result: hit ? '对' : '错', why: '实际 ' + f.actualDayZhi + ' 日，所取 ' + v.picks.join('、') });
         continue;
@@ -125,6 +127,10 @@
     return out;
   }
 
+  /** 回填栏：手填优先，空着的用 AI 代填（同 core/casebook.js 的 gongOf、timedOf；本模块不依赖它，故另写一份） */
+  const gongStr = (f) => (f.actualGong ? String(f.actualGong) : f.aiFill && f.aiFill.gong ? String(f.aiFill.gong) : '');
+  const untimed = (f) => (f.timedSet === 'no' || (f.timedSet !== 'yes' && f.aiFill && f.aiFill.timed === false));
+
   function actualText(rec) {
     const f = rec.feedback || {}, l = labelsOf(rec) || {};
     const VL = { happened: '完全应验', partial: '部分应验', not_happened: '未应验', opposite: '结果相反' };
@@ -135,7 +141,7 @@
       bits.push('（' + (l.want === 'fear' ? '所问为怕发生之事' : l.want === 'hope' ? '所问为盼发生之事' : '盼怕未定') + '；' +
         (l.happened === 'yes' ? '实际发生了' : l.happened === 'no' ? '实际没发生' : l.happened === 'partial' ? '部分发生' : '是否发生不清楚') + '）');
     }
-    if (f.actualGong) bits.push('实际方位：' + f.actualGong + ' 宫');
+    if (gongStr(f)) bits.push('实际方位：' + gongStr(f) + ' 宫' + (f.actualGong ? '' : '（AI 从实况代填）'));
     if (f.actualDate) bits.push('实际应期：' + f.actualDate + (f.actualDayZhi ? '（' + f.actualDayZhi + '日）' : ''));
     return bits.join('\n');
   }
