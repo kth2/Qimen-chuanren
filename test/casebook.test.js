@@ -186,3 +186,17 @@ test('标注员提示带起盘日期与应期一项', () => {
   assert.deepEqual(q.fill.yqRaw, { date: '2026-11-02', gz: '庚辰', gzMonth: '戌' });
   assert.equal(CB.parseLabel('{"isYesNo":true,"want":"hope","happened":"yes","yqDate":"11月2号","yqGz":"庚"}').fill.yqRaw, undefined);
 });
+
+test('规则 7 评估口径：检验集只计 2026-11-05 起录入；≥40 题才判；1.5 倍且 p<0.05 通过，不多于瞎猜停止', () => {
+  const rows = (n, hit, k) => Array.from({ length: n }, (_, i) => ({ p: k / 12, hit: i < hit }));
+  assert.equal(CB.judgeR7(rows(39, 39, 1)).verdict, null);                      // 未到 40
+  assert.equal(CB.judgeR7(rows(40, 10, 1)).verdict, '通过');                    // 10 对期望 3.33，3 倍
+  assert.equal(CB.judgeR7(rows(40, 3, 1)).verdict, '停止');                     // 3 ≤ 3.33
+  assert.equal(CB.judgeR7(rows(40, 5, 1)).verdict, '继续');                     // 1.5 倍但 p 不够小
+  assert.equal(CB.judgeR7(rows(100, 10, 1)).verdict, '停止');                   // 第二次：10 对 8.33，不到 1.5 倍即停止
+  const mk = (id, at, zhi) => ({ id, question: 'q' + id, createdAt: at, rulesVersion: '2.3.0',
+    votes: [{ rule: 7, applicable: true, picks: ['子'], method: 'qimen-first' }],
+    feedback: { archived: true, note: 'n' + id, actualDate: '2026-11-20', actualDayZhi: zhi } });
+  const s = CB.stats([mk(1, '2026-11-04T10:00:00.000Z', '子'), mk(2, '2026-11-06T10:00:00.000Z', '子'), mk(3, '2026-11-07T10:00:00.000Z', '丑')], { rulesVersion: '2.3.0' });
+  assert.deepEqual([s.rule7.n, s.rule7.test.n, s.rule7.test.hit], [3, 2, 1]);
+});

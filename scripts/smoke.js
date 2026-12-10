@@ -320,6 +320,7 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     d.querySelector('#caseTabSeg button[data-tab="stats"]').click(); await sleep(30);
     const fb = d.getElementById('fillBtn');
     assert(fb && /补判/.test(fb.textContent), '准确率页缺补判按钮');
+    assert(/规则 7 检验集/.test(d.getElementById('caseBody').textContent), '准确率页缺规则 7 检验集');
     fb.click();
     for (let i = 0; i < 80 && !(await w.ChuanRenCases.store.get(r3.id)).feedback.aiFill; i++) await sleep(50);
     for (let i = 0; i < 40 && !/补判完/.test((d.getElementById('fillOut') || {}).textContent || ''); i++) await sleep(50);

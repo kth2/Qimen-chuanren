@@ -456,6 +456,15 @@
       <p class="muted">S1、S3 判定同各规则。S2 是单向判法：到评估点时，未触发组的发生率比触发组高 ${Math.round(SH.S2_MARGIN * 100)} 个百分点以上为通过，不高于触发组为停止，其余第一次继续、第二次停止。回看一栏的案例在定规格前已看过，只供参考。</p>`;
   }
 
+  /** 规则 7 检验集（v2.3 定案后录入，2026-11-05 起）：口径 kt 2026-12-10 定 */
+  function r7Html(t, pending) {
+    if (!t) return '';
+    // 口径写明「补判后」才判：还有没补判的，判定先不显示（与时间无关的题尚未剔除）
+    if (pending && t.verdict) t = Object.assign({}, t, { verdict: '', held: true });
+    const nx = t.next ? `离${t.next.label}：${t.n}／${t.next.n} 题` : '两次评估都已到';
+    return `<b>规则 7 检验集</b>（2026-11-05 起录入）：${t.n} 题命中 ${t.hit}，瞎猜期望 ${t.expect}${t.ratio == null ? '' : `，${t.ratio} 倍`}${t.p == null ? '' : `，p＝${t.p}`}　判定：${t.verdict ? `<b>${t.verdict}</b>` : t.held ? '<span class="muted">先补判（上方按钮），补完才判</span>' : '<span class="muted">未到评估点</span>'}<br>
+      <span class="muted">${nx}。口径：≥1.5 倍且 p＜0.05 通过；命中不多于瞎猜期望停止；其余第一次继续、第二次停止。上面一行含定规格前的案例，只作参照。</span>`;
+  }
   const ES = window.ChuanRenEvalStatus;   // 第一次评估的定案（core/evalStatus.js）
   function statsHtml() {
     const s = CB.stats(cache, { rulesVersion: window.ChuanRenRules && window.ChuanRenRules.VERSION }), st = s.stage;
@@ -479,7 +488,8 @@
     h += `<p style="margin-top:8px;">规则 5 方位（只计第二方位与奇门方位不同的方位题）：${s.rule5.n} 题${s.rule5.byAi ? `（其中 ${s.rule5.byAi} 题由 AI 从实况代填）` : ''}，第二方位命中 ${s.rule5.second}，奇门方位命中 ${s.rule5.qimen}。<br>
       规则 4 应期候选（末传支日）：${s.rule4YingQi.n} 题有实际应期，命中 ${s.rule4YingQi.hit}。<br>
       规则 7 应期融合·穿壬：${s.rule7.n} 题有实际应期${s.rule7.byAi ? `（其中 ${s.rule7.byAi} 题由 AI 从实况代填）` : ''}，命中 ${s.rule7.hit}（瞎猜期望 ${s.rule7.expect}）${s.rule7.untimed ? `；另有 ${s.rule7.untimed} 题判为与时间无关，应期不计` : ''}。<br>
-      其中 v2.3 贵人冲空（单看贵人之支）：${s.rule7.gui.n} 题，命中 ${s.rule7.gui.hit}（瞎猜期望 ${s.rule7.gui.expect}）。</p>
+      其中 v2.3 贵人冲空（单看贵人之支）：${s.rule7.gui.n} 题，命中 ${s.rule7.gui.hit}（瞎猜期望 ${s.rule7.gui.expect}）。<br>
+      ${r7Html(s.rule7.test, s.pending)}</p>
       <p class="muted">规则账本按版本分开：只计本版（v${esc(String((window.ChuanRenRules || {}).VERSION || '').split('.')[0])}）录入的案例；AI 与五行 v1 全计。</p>`;
     h += shadowHtml();
     h += shadow2Html();

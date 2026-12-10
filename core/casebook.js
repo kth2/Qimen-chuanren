@@ -26,6 +26,36 @@
   const FORMAT = 'qimen-chuanren-casebook';
   const VERSION = '1.0.0';
   const EVAL = [{ n: 40, each: 10, label: '第一次评估' }, { n: 100, each: 25, label: '第二次（最后一次）评估' }];
+  /** 规则 7 的评估口径（kt 2026-12-10 定，见 docs/SPEC-v2.md「规则 7 评估」）：
+   *  检验集＝v2.3 定案之后录入的案例；同影子 S7：≥40 题第一次、≥100 题第二次；
+   *  命中 ≥ 瞎猜 1.5 倍且 p < 0.05 通过；命中不多于瞎猜期望停止；其余第一次继续、第二次停止 */
+  const R7_EVAL = { cutoff: '2026-11-05T00:00:00.000Z', points: [{ n: 40, label: '第一次评估' }, { n: 100, label: '第二次（最后一次）评估' }], ratio: 1.5, p: 0.05 };
+  /** 命中数至少为 k 的机会（各题瞎猜概率不同，逐题递推；同 shadow2.pAtLeast） */
+  function pAtLeast(ps, k) {
+    let dp = [1];
+    for (const q of ps) {
+      const nx = new Array(dp.length + 1).fill(0);
+      dp.forEach((v, i) => { nx[i] += v * (1 - q); nx[i + 1] += v * q; });
+      dp = nx;
+    }
+    return dp.slice(k).reduce((t, v) => t + v, 0);
+  }
+  /** 规则 7 检验集的成绩与判定。rows：[{ p: 该题瞎猜概率, hit: bool }] */
+  function judgeR7(rows) {
+    const n = rows.length, hit = rows.filter((r) => r.hit).length, ps = rows.map((r) => r.p);
+    const expect = ps.reduce((t, v) => t + v, 0);
+    const ratio = expect ? hit / expect : null, p = n ? pAtLeast(ps, hit) : null;
+    let reached = null;
+    for (const e of R7_EVAL.points) if (n >= e.n) reached = e;
+    let verdict = null;
+    if (reached) {
+      if (ratio >= R7_EVAL.ratio && p < R7_EVAL.p) verdict = '通过';
+      else if (hit <= expect) verdict = '停止';
+      else verdict = reached === R7_EVAL.points[1] ? '停止' : '继续';
+    }
+    return { n, hit, expect: +expect.toFixed(2), ratio: ratio == null ? null : +ratio.toFixed(2), p: p == null ? null : +p.toFixed(4),
+      reached, verdict, next: R7_EVAL.points.find((e) => n < e.n) || null };
+  }
 
   /** 排盘与穿壬结果 → 一条案例（只存复算和计分需要的，不存整张盘） */
   function makeRecord(o) {
@@ -343,6 +373,7 @@
     }
     // 规则 7 应期：实际应期日支落在所取日支里算命中；瞎猜期望＝各题所取支数／12 之和
     let d7 = { n: 0, hit: 0, expect: 0, untimed: 0, byAi: 0, gui: { n: 0, hit: 0, expect: 0 } };
+    const r7rows = [];
     for (const r of done.filter(sameVer)) {
       const v = (r.votes || []).find((x) => x.rule === 7);
       // v2.1 起规则 7 改为「奇门为主、六壬决胜」；旧法（四法等权）的记录不混进来
@@ -350,11 +381,13 @@
       if (!v || v.method !== 'qimen-first' || !v.picks || !v.picks.length || !z) continue;
       if (!yingQiOk(r)) { d7.untimed++; continue; }   // 判为与时间无关（射覆、问现状），应期不计
       d7.n++; d7.expect += v.picks.length / 12; if (v.picks.includes(z)) d7.hit++;
+      if (String(r.createdAt || '') >= R7_EVAL.cutoff) r7rows.push({ p: v.picks.length / 12, hit: v.picks.includes(z) });
       if (!r.feedback.actualDate && !r.feedback.actualDayZhi) d7.byAi++;
       // v2.3 贵人冲空单独记一栏：只看贵人之支一支，瞎猜期望每题 1/12
       if (v.gui && v.gui.zhi) { d7.gui.n++; d7.gui.expect += 1 / 12; if (v.gui.zhi === z) d7.gui.hit++; }
     }
     d7.expect = +d7.expect.toFixed(2); d7.gui.expect = +d7.gui.expect.toFixed(2);
+    d7.test = judgeR7(r7rows);
     const pending = done.filter((r) => needsLabel(r)).length;
     const conflicts = done.filter((r) => dateConflict(r)).length;
     return { total: records.length, archived: done.length, yesno: yn.length, pos: truthPos, neg: truthNeg,
@@ -362,6 +395,6 @@
   }
 
   return { FORMAT, VERSION, EVAL, VERDICT_LABEL, VERDICT_SCORE, makeRecord, labels, outcome, aiPred, happened,
-    labelPrompt, parseLabel, DIR_GONG, S8_KEYS, FILL_V, dateInText, resolveDate, timedOf, dateOf, dayZhi, dateConflict, yingQiOk, gongOf, s8Of, needsLabel,
+    R7_EVAL, judgeR7, labelPrompt, parseLabel, DIR_GONG, S8_KEYS, FILL_V, dateInText, resolveDate, timedOf, dateOf, dayZhi, dateConflict, yingQiOk, gongOf, s8Of, needsLabel,
     dedupe, score, stats };
 });
