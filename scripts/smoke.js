@@ -175,7 +175,7 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     const name = sch === 'feipan' ? '飞盘' : '转盘';
     const other = sch === 'feipan' ? '转盘奇门·解断方法纲要' : '飞盘奇门·解断方法纲要';
     assert(m.system.includes('解断方法纲要') && !m.system.includes(other), name + '：纲要串派或缺失');
-    assert(m.user.includes('【穿壬·六壬层】') && m.user.includes('规则6') && m.user.includes('规则7') && m.user.includes('规则8'), name + '：缺穿壬段');
+    assert(m.user.includes('【穿壬·六壬层】') && m.user.includes('规则6') && !m.user.includes('规则7 ') && m.user.includes('规则8'), name + '：缺穿壬段，或仍列已停止的规则 7');
     // 第一次评估（2026-12-01）判停止的规则不送进 AI；五行推理 v1 也不给穿壬的 AI 看
     assert(!/  规则(1|2|3|4|9|10) /.test(m.user) && /规则 1、2、3、4、9、10 在第一次评估（2026-12-01）低于 AI 解读，判停止/.test(m.user), name + '：停止的规则不应进提示词');
     assert(!m.user.includes('【五行推理 v1】') && !m.system.includes('五行推理 v1 一段'), name + '：五行推理不应进提示词');
@@ -200,12 +200,15 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     const row7 = [...d.querySelectorAll('.rule-table tbody tr')].find((tr) => /应期融合/.test(tr.textContent));
     assert(row7 && /贵人冲空/.test(row7.textContent) && /应期日支：申、丑/.test(row7.textContent), '规则 7 应显示贵人冲空并加取丑：' + (row7 && row7.textContent));
     const m = await AI.buildMessages(w._chuanrenCtx, '何时做手术');
-    assert(/12\. 问到应期时，奇门、六壬两路合看/.test(m.system) && /贵人冲空 丑/.test(m.user), 'AI 提示词缺两路合看应期或贵人冲空');
+    // 规则 7 于 2026-12-10 评估判停止：面板照列，AI 提示词不列规则 7、应期只走奇门一路
+    assert(/12\. 问到应期时，照奇门一路给答案/.test(m.system) && /判停止：不再作应期依据/.test(m.system) && !/两路合看/.test(m.system), 'AI 纪律第 12 条未改为只走奇门一路');
+    assert(!/规则7 应期融合/.test(m.user) && /规则 7 应期在评估（2026-12-10）中不胜瞎猜/.test(m.user), 'AI 提示词仍列规则 7');
+    assert(/停止/.test(row7.textContent), '面板未标规则 7 停止');
     assert(w._chuanrenCtx.school === 'zhuanpan' && w._chuanrenCtx.nianMing === '庚午', '此处应为转盘、年命庚午'); assert(/【日干\/时干\/年命落宫（转盘断局补充）】/.test(m.user) && /年命\(求测人本命\)\S+：.*天盘落\d宫/.test(m.user) && /时干宫对年命宫/.test(m.user), '转盘提示词缺年命落宫：' + w._chuanrenCtx.nianMing);
     d.getElementById('inDate').value = keep.date; d.getElementById('inTime').value = keep.time;
     d.getElementById('inDomain').value = keep.dom; d.getElementById('inDomain').dispatchEvent(new w.Event('change', { bubbles: true }));
     d.getElementById('castBtn').click();
-    console.log('✓ 规则 7 v2.3：贵人冲空加取丑；AI 两路合看应期'); }
+    console.log('✓ 规则 7 v2.3：贵人冲空加取丑；12-10 评估停止后不进 AI，应期只走奇门一路'); }
   w.eval("LLM.chat = async (s, u, onTok) => { onTok('## 结论\\n可成。'); return '## 结论\\n可成。\\n\\n## 穿壬旁证\\n规则1 弃权'; }");
   d.getElementById('aiQuestion').value = '这次投资能赚钱吗';
   d.getElementById('aiBtn').click();
@@ -327,6 +330,17 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     const r3b = await w.ChuanRenCases.store.get(r3.id);
     assert(r3b.feedback.aiFill && r3b.feedback.labels.want === 'fear' && r3b.feedback.labels.by === 'manual', '补判动了手改的三项或没补上：' + JSON.stringify(r3b.feedback));
     assert(/补判完/.test(d.getElementById('fillOut').textContent), '补判未报完成');
+    // 更正文件也能带补判代填：实况一字不差才换上
+    { const before = await w.ChuanRenCases.store.get(r3.id);
+      const patch = { format: 'qimen-chuanren-yingqi-patch', patches: [
+        { id: r3.id, actualDate: '2026-10-29', note: before.feedback.note, aiFill: { timed: true, v: w.ChuanRenCasebook.FILL_V, by: 'claude' } },
+        { id: r2.id, note: '实况不同', aiFill: { timed: false, v: w.ChuanRenCasebook.FILL_V, by: 'claude' } }] };
+      const file = new w.File([JSON.stringify(patch)], 'p.json', { type: 'application/json' });
+      const inp = d.getElementById('caseImportInput'); Object.defineProperty(inp, 'files', { value: [file], configurable: true }); inp.dispatchEvent(new w.Event('change'));
+      for (let i = 0; i < 60 && !/补判代填换上/.test(d.getElementById('caseSaveTag').textContent); i++) await sleep(50);
+      assert(/改了 1 例.*补判代填换上 1 例，实况已改过而跳过 1 例/.test(d.getElementById('caseSaveTag').textContent), '更正文件带代填未生效：' + d.getElementById('caseSaveTag').textContent);
+      const after = await w.ChuanRenCases.store.get(r3.id);
+      assert(after.feedback.aiFill.by === 'claude' && after.feedback.actualDayZhi === '子' && after.feedback.labels.by === 'manual', '代填或应期未换上，或动了判读'); }
     w.eval('LLM.chat = window._fillOrig');
     await w.ChuanRenCases.store.remove(r2.id); await w.ChuanRenCases.store.remove(r3.id); await w.ChuanRenCases.refresh();
     d.querySelector('#caseTabSeg button[data-tab="stats"]').click(); }
