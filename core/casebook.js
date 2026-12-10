@@ -10,6 +10,9 @@
  *   · 评估点只看两次：≥40 题且两类各 ≥10；≥100 题且两类各 ≥25。未到评估点只报数，不下结论。
  *   · 比较基准：AI 解读的结论（奇门为主），由用户回填时照 AI 原文勾选。
  *   · 规则 5 只在方位题、且第二方位与奇门方位不同时计命中。
+ *   · 同一次 AI 判读另标「题目与时间有没有关系」（feedback.aiFill.timed，可手改 feedback.timedSet）：判为无关的（射覆、问现状），填了实际应期也不进应期账本
+ *     （规则 4、7 与影子 v2 的 N3、S7），照 v2.3「与时间无关的题留空」。又从实况里代填明说的方位与失物、行人几项（feedback.aiFill），
+ *     你手填的一律优先。
  *   · v2（规则 7–10）：规则 8 判「事是否发生」，对「实况发生／没发生」计分，不对如愿；规则 7 只计应期日支命中。
  *   · 规则账本按规则版本主号分开：v1 的账本不沿用到 v2（项目规则），故各规则只计与当前版本主号相同的记录；
  *     AI 基准与五行 v1 不受规则版本影响，照旧全计。
@@ -82,31 +85,94 @@
     return null;
   }
 
-  /** 标注员提示：只给问句与实况，不给盘与任何断语（同奇门 app 的盲标口径） */
-  function labelPrompt(question, actual) {
+  /** 方向 → 后天九宫（规则 5 的实际方位用宫数） */
+  const DIR_GONG = { 北: 1, 西南: 2, 东: 3, 东南: 4, 西北: 6, 西: 7, 东北: 8, 南: 9 };
+  /** 失物、行人另标的几项（影子 v2 的 S8-A）：物在不等于找回，人归不等于平安，分开问 */
+  const S8_KEYS = { lost_item: ['wuZai', 'zhaoHui'], traveler: ['renGui', 'pingAn'] };
+  const YNQ = ['yes', 'no', '?'];
+
+  /** 标注员提示：只给问句与实况，不给盘与任何断语（同奇门 app 的盲标口径）。
+   *  opts.domain：失物（lost_item）、行人（traveler）另标几项 */
+  function labelPrompt(question, actual, opts) {
+    const dom = (opts || {}).domain;
+    const extra = dom === 'lost_item'
+      ? ['6. 失物另标三项：wuZai 东西还在吗（没被拿走、没毁掉）；zhaoHui 最后找回了吗；两项都填 yes|no|?。weiZhi 东西最后在哪里（十字内，实况没说填空串）。',
+        ',"wuZai":"yes|no|?","zhaoHui":"yes|no|?","weiZhi":""']
+      : dom === 'traveler'
+        ? ['6. 行人另标两项：renGui 人回来了吗；pingAn 最后平安吗；都填 yes|no|?。', ',"renGui":"yes|no|?","pingAn":"yes|no|?"']
+        : null;
     return {
       system: '你是占例标注员。只根据问句与实况文字做标注，看不到盘，也看不到任何断语，不得猜测吉凶。只输出 JSON。',
       user: [
         '【问句】' + String(question || '').trim(),
         '【实况】' + String(actual || '').trim(),
         '',
-        '标三项：',
+        '逐项标注：',
         '1. isYesNo：主问是不是「某件事会不会发生／能不能成」的是非题。问何时、在哪里、多少、是什么、选哪个的为 false；一问兼有几问，只看主问。',
         '2. want：求测人盼这件事发生填 hope，怕它发生填 fear，看不出填 ?。注意问句是否问「会不会被……」「会不会出事」这类怕发生之事。',
         '3. happened：照实况，这件事发生了填 yes，没发生填 no，只发生一部分填 partial，实况没说清填 ?。不要推测。',
-        '只输出 JSON：{"isYesNo":true,"event":"所问之事（十字内）","want":"hope|fear|?","happened":"yes|no|partial|?"}',
+        '4. timed：所问之事起盘时还没见分晓、要等以后哪一天才见结果的填 true（会不会成、何时来、能否找回、病何时好）。' +
+          '答案在起盘时已经定了的填 false：射覆、猜物，问现状或已发生之事（今天做了什么、是什么病、谁做的、东西现在在哪），问选哪个。看不出填 ?。',
+        '5. dir：实况明说了方向（东西所在、人所去、事发之处在哪个方向）才填，只能填北、东北、东、东南、南、西南、西、西北之一；' +
+          '没说方向（只说「在沙发缝」「在公司」）填 ?，不要从地名或常识推方向。',
+        ...(extra ? [extra[0], '实况没说清的一律填 ?，不要推测。'] : []),
+        '只输出 JSON：{"isYesNo":true,"event":"所问之事（十字内）","want":"hope|fear|?","happened":"yes|no|partial|?","timed":"true|false|?","dir":"北…西北|?"' + (extra ? extra[1] : '') + '}',
       ].join('\n'),
     };
   }
-  function parseLabel(text) {
+  /** 解析标注。前三项不合法整条作废；timed、dir 与失物行人几项不合法只丢那一项（记成看不出），不连累前三项。
+   *  返回 labels（是非题三项）与 fill（AI 代填：题目与时间有无关系、方位、物在／找回／人归／平安、在哪里） */
+  function parseLabel(text, opts) {
     const raw = String(text || ''), s = raw.indexOf('{'), e = raw.lastIndexOf('}');
     if (s < 0 || e <= s) return { ok: false, error: '未找到 JSON' };
     let o; try { o = JSON.parse(raw.slice(s, e + 1)); } catch (err) { return { ok: false, error: 'JSON 解析失败' }; }
     if (typeof o.isYesNo !== 'boolean') return { ok: false, error: 'isYesNo 不合法' };
     if (!['hope', 'fear', '?'].includes(o.want)) return { ok: false, error: 'want 不合法：' + o.want };
     if (!['yes', 'no', 'partial', '?'].includes(o.happened)) return { ok: false, error: 'happened 不合法：' + o.happened };
+    const fill = { timed: o.timed === true || o.timed === 'true' ? true : o.timed === false || o.timed === 'false' ? false : null };
+    const dir = typeof o.dir === 'string' ? o.dir.trim() : '';
+    if (DIR_GONG[dir]) { fill.dir = dir; fill.gong = DIR_GONG[dir]; }
+    for (const k of S8_KEYS[(opts || {}).domain] || []) if (YNQ.includes(o[k])) fill[k] = o[k];
+    if ((opts || {}).domain === 'lost_item' && typeof o.weiZhi === 'string' && o.weiZhi.trim()) fill.weiZhi = o.weiZhi.trim().slice(0, 20);
     return { ok: true, labels: { type: o.isYesNo ? 'yesno' : 'other', want: o.want, happened: o.happened,
-      event: typeof o.event === 'string' ? o.event.slice(0, 20) : '' } };
+      event: typeof o.event === 'string' ? o.event.slice(0, 20) : '' }, fill };
+  }
+
+  /* ---------- 回填栏：你手填的优先，空着的才用 AI 代填（feedback.aiFill；AI 只看问句与实况） ---------- */
+  /** 题目与时间有没有关系：true 问以后才见分晓之事，false 起盘时答案已定（射覆、问现状），null 看不出或还没判。
+   *  手改（feedback.timedSet：yes／no）优先 */
+  function timedOf(rec) {
+    const f = (rec && rec.feedback) || {};
+    if (f.timedSet === 'yes') return true;
+    if (f.timedSet === 'no') return false;
+    return f.aiFill && typeof f.aiFill.timed === 'boolean' ? f.aiFill.timed : null;
+  }
+  /** 应期账本收不收这题：填了实际应期，且没被判为与时间无关（看不出、还没判的照旧收） */
+  function yingQiOk(rec) {
+    const f = (rec && rec.feedback) || {};
+    return !!(f.actualDayZhi || f.actualDate) && timedOf(rec) !== false;
+  }
+  /** 实际方位（宫数字串）：手填优先，否则 AI 从实况里读到的明说方向 */
+  function gongOf(rec) {
+    const f = (rec && rec.feedback) || {};
+    if (f.actualGong) return String(f.actualGong);
+    return f.aiFill && f.aiFill.gong ? String(f.aiFill.gong) : '';
+  }
+  /** 失物、行人另标几项：逐项手填优先（手填「不知道」也算填了），空着的用 AI 代填 */
+  function s8Of(rec) {
+    const f = (rec && rec.feedback) || {}, a = f.aiFill || {}, m = f.s8 || {}, out = {};
+    for (const k of ['wuZai', 'zhaoHui', 'renGui', 'pingAn', 'weiZhi']) {
+      if (m[k]) out[k] = m[k]; else if (a[k]) out[k] = a[k];
+    }
+    return out;
+  }
+  /** 还缺 AI 判读的哪一部分：'all' 三项都没判；'extra' 三项有了，题型与回填栏没判过（旧案例）；'' 都齐 */
+  function needsLabel(rec) {
+    const f = (rec && rec.feedback) || {};
+    if (!f.archived || !String(f.note || '').trim()) return '';
+    if (!labels(rec)) return 'all';
+    if (!f.aiFill) return 'extra';
+    return '';
   }
 
   function dedupe(recs) {
@@ -184,36 +250,38 @@
     }
 
     // 规则 5：方位题，第二方位与奇门方位不同者
-    const dir = done.filter((r) => r.feedback.actualGong).filter(sameVer);
-    let d5 = { n: 0, second: 0, qimen: 0 };
+    const dir = done.filter((r) => gongOf(r)).filter(sameVer);
+    let d5 = { n: 0, second: 0, qimen: 0, byAi: 0 };
     for (const r of dir) {
       const v = (r.votes || []).find((x) => x.rule === 5);
       if (!v || !v.applicable || !v.secondGongs || (v.secondGongs.length === 1 && v.secondGongs[0] === v.qimenGong)) continue;
-      const g = Number(r.feedback.actualGong);
-      d5.n++; if (v.secondGongs.includes(g)) d5.second++; if (v.qimenGong === g) d5.qimen++;
+      const g = Number(gongOf(r));
+      d5.n++; if (!r.feedback.actualGong) d5.byAi++; if (v.secondGongs.includes(g)) d5.second++; if (v.qimenGong === g) d5.qimen++;
     }
     // 规则 4 应期候选：实际应期之日支与末传相同
     let d4 = { n: 0, hit: 0 };
     for (const r of done.filter(sameVer)) {
       const v = (r.votes || []).find((x) => x.rule === 4);
-      if (!v || !v.yingQi || !r.feedback.actualDayZhi) continue;
+      if (!v || !v.yingQi || !r.feedback.actualDayZhi || !yingQiOk(r)) continue;
       d4.n++; if (r.feedback.actualDayZhi === v.mo) d4.hit++;
     }
     // 规则 7 应期：实际应期日支落在所取日支里算命中；瞎猜期望＝各题所取支数／12 之和
-    let d7 = { n: 0, hit: 0, expect: 0, gui: { n: 0, hit: 0, expect: 0 } };
+    let d7 = { n: 0, hit: 0, expect: 0, untimed: 0, gui: { n: 0, hit: 0, expect: 0 } };
     for (const r of done.filter(sameVer)) {
       const v = (r.votes || []).find((x) => x.rule === 7);
       // v2.1 起规则 7 改为「奇门为主、六壬决胜」；旧法（四法等权）的记录不混进来
       if (!v || v.method !== 'qimen-first' || !v.picks || !v.picks.length || !r.feedback.actualDayZhi) continue;
+      if (!yingQiOk(r)) { d7.untimed++; continue; }   // 判为与时间无关（射覆、问现状），应期不计
       d7.n++; d7.expect += v.picks.length / 12; if (v.picks.includes(r.feedback.actualDayZhi)) d7.hit++;
       // v2.3 贵人冲空单独记一栏：只看贵人之支一支，瞎猜期望每题 1/12
       if (v.gui && v.gui.zhi) { d7.gui.n++; d7.gui.expect += 1 / 12; if (v.gui.zhi === r.feedback.actualDayZhi) d7.gui.hit++; }
     }
     d7.expect = +d7.expect.toFixed(2); d7.gui.expect = +d7.gui.expect.toFixed(2);
+    const pending = done.filter((r) => needsLabel(r)).length;
     return { total: records.length, archived: done.length, yesno: yn.length, pos: truthPos, neg: truthNeg,
-      stage: st, ai, aiHit, unlabeled, wuxing: wx, rules, rule5: d5, rule4YingQi: d4, rule7: d7 };
+      stage: st, ai, aiHit, unlabeled, pending, wuxing: wx, rules, rule5: d5, rule4YingQi: d4, rule7: d7 };
   }
 
   return { FORMAT, VERSION, EVAL, VERDICT_LABEL, VERDICT_SCORE, makeRecord, labels, outcome, aiPred, happened,
-    labelPrompt, parseLabel, dedupe, score, stats };
+    labelPrompt, parseLabel, DIR_GONG, S8_KEYS, timedOf, yingQiOk, gongOf, s8Of, needsLabel, dedupe, score, stats };
 });

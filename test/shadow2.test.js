@@ -128,7 +128,7 @@ const mk = (id, at, o) => ({ id, createdAt: at, question: 'q' + id, input: { dat
   liuren: { yueJiang: o.yj || '丑', xunKong: o.kong || ['戌', '亥'] },
   votes: o.votes || [], shadow2: o.shadow2,
   feedback: { archived: true, note: 'n' + id, verdict: 'happened', actualDate: o.actual || '', actualDayZhi: o.zhi || '',
-    s8: o.s8 || null, labels: { type: 'yesno', want: 'hope', happened: o.happened || 'no' } } });
+    s8: o.s8 || null, aiFill: o.aiFill || null, labels: { type: 'yesno', want: 'hope', happened: o.happened || 'no' } } });
 
 test('检验集按录入时间分；N1、N3 只认起盘时存下的；S7 旧案例可重算', () => {
   const recs = [
@@ -204,4 +204,18 @@ test('S7 另列起盘当天就应验者除外的一栏', () => {
   const s = SH2.stats(recs, CB, SH1).test.S7;
   assert.equal(s.A.n, 2);
   assert.equal(s.notSameDay.A.n, 1);
+});
+
+test('判为与时间无关的题（射覆、问现状）不进 S7、N3；S8-A 空着的用 AI 代填，手填优先', () => {
+  const recs = [mk(1, '2026-11-17T01:00:00.000Z', { date: '2026-11-20 10:00', actual: '2026-11-20', zhi: '酉', aiFill: { timed: false } }),
+    mk(2, '2026-11-17T01:00:00.000Z', { date: '2026-11-20 10:00', actual: '2026-11-22', zhi: '酉', aiFill: { timed: true } }),
+    mk(3, '2026-11-17T01:00:00.000Z', { date: '2026-11-20 10:00', actual: '2026-11-21', zhi: '酉' })];
+  assert.equal(SH2.stats(recs, CB, SH1).test.S7.A.n, 2);
+  const sh = { v: 'liuren-shadow-v2', N1: null, N3: null, S7A: { cheng: '子', san: '午', picks: ['子', '午'] }, S7B: { picks: ['丑'] },
+    S7F: { kinds: [], d: 0, toXunEnd: 9 }, S8A: { domain: 'lost_item', c1: '未', stage: '墓', fired: true } };
+  const L = [mk('a', '2026-11-18T00:00:00.000Z', { domain: 'lost_item', shadow2: sh, aiFill: { wuZai: 'yes' } }),
+    mk('b', '2026-11-18T00:00:00.000Z', { domain: 'lost_item', shadow2: sh, s8: { wuZai: 'no' }, aiFill: { wuZai: 'yes' } })];
+  const x = SH2.stats(L, CB, SH1).test.S8A.lost_item;
+  assert.equal(x.fired, 2);
+  assert.equal(x.firedRate, 0.5);   // a 照 AI 记在，b 手填不在
 });

@@ -277,6 +277,51 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     await w.ChuanRenCases.store.remove(r1.id); await w.ChuanRenCases.refresh();
     d.querySelector('#caseTabSeg button[data-tab="stats"]').click(); }
   console.log('✓ 影子追踪 v2：起盘存进案例、准确率页、失物另标；AI 提示词不带');
+  // AI 盲标顺带代填：题目与时间有无关系、明说的方位、失物几项；手填优先；旧案例可补判
+  { const recs = await w.ChuanRenCases.store.list(), r0 = recs.find((r) => !(r.feedback && r.feedback.archived)) || recs[0];
+    w.eval(`window._fillOrig = LLM.chat; LLM.chat = async (s, u, a, b) => /标注员/.test(s)
+      ? (window._fillSeen = u, '{"isYesNo":true,"event":"找钥匙","want":"hope","happened":"yes","timed":false,"dir":"东北","wuZai":"yes","zhaoHui":"yes","weiZhi":"沙发缝"}') : window._fillOrig(s, u, a, b);`);
+    const r2 = JSON.parse(JSON.stringify(r0)); r2.id = r0.id + 'F'; r2.question = '钥匙放哪了'; r2.input.domain = 'lost_item'; r2.feedback = null;
+    await w.ChuanRenCases.store.save(r2);
+    d.querySelector('#caseTabSeg button[data-tab="open"]').click(); await w.ChuanRenCases.refresh(); await sleep(50);
+    let box = d.querySelector(`.fb[data-id="${r2.id}"]`);
+    box.querySelector('[data-k="note"]').value = '在东北角沙发缝里找到';
+    box.querySelector('input[value="happened"]').checked = true;
+    box.querySelector('[data-k="date"]').value = '2026-11-20';
+    box.querySelector('[data-s8="zhaoHui"]').value = 'no';   // 手填与 AI 不同：手填为准
+    box.querySelector('button[data-act="archive"]').click();
+    for (let i = 0; i < 60 && !((await w.ChuanRenCases.store.get(r2.id)).feedback || {}).aiFill; i++) await sleep(50);
+    const got = await w.ChuanRenCases.store.get(r2.id), F = got.feedback.aiFill;
+    assert(/wuZai/.test(w._fillSeen) && !/规则|天盘|三传/.test(w._fillSeen), '标注员提示缺失物几项，或带进了盘：' + w._fillSeen);
+    assert(F && F.timed === false && F.gong === 8 && F.wuZai === 'yes' && F.by === 'ai', 'AI 代填未存：' + JSON.stringify(F));
+    const CBk = w.ChuanRenCasebook;
+    assert(CBk.s8Of(got).zhaoHui === 'no' && CBk.s8Of(got).wuZai === 'yes' && CBk.gongOf(got) === '8' && CBk.yingQiOk(got) === false, '手填优先／应期排除不对');
+    d.querySelector('#caseTabSeg button[data-tab="done"]').click(); await sleep(30);
+    box = d.querySelector(`.fb[data-id="${r2.id}"]`);
+    assert(/题目与时间无关/.test(box.textContent) && /不进应期账本/.test(box.textContent), '回填卡未标与时间无关');
+    assert(/AI 从实况代填：东北/.test(box.textContent) && /AI 代填：是/.test(box.textContent), '回填卡未显示 AI 代填');
+    // 手改：判为与时间有关
+    box.querySelector('[data-lab="timed"]').value = 'yes';
+    box.querySelector('button[data-act="label-save"]').click();
+    for (let i = 0; i < 40 && (await w.ChuanRenCases.store.get(r2.id)).feedback.timedSet !== 'yes'; i++) await sleep(50);
+    assert(CBk.yingQiOk(await w.ChuanRenCases.store.get(r2.id)) === true, '手改「与时间有关」未生效');
+    // 旧案例补判：有三项、没代填的只补代填，不动三项
+    const r3 = JSON.parse(JSON.stringify(got)); r3.id = r0.id + 'G'; r3.question = '老题'; r3.feedback = { archived: true, note: '老实况', verdict: 'happened',
+      labels: { type: 'yesno', want: 'fear', happened: 'no', by: 'manual' } };
+    await w.ChuanRenCases.store.save(r3); await w.ChuanRenCases.refresh();
+    d.querySelector('#caseTabSeg button[data-tab="stats"]').click(); await sleep(30);
+    const fb = d.getElementById('fillBtn');
+    assert(fb && /补判/.test(fb.textContent), '准确率页缺补判按钮');
+    fb.click();
+    for (let i = 0; i < 80 && !(await w.ChuanRenCases.store.get(r3.id)).feedback.aiFill; i++) await sleep(50);
+    for (let i = 0; i < 40 && !/补判完/.test((d.getElementById('fillOut') || {}).textContent || ''); i++) await sleep(50);
+    const r3b = await w.ChuanRenCases.store.get(r3.id);
+    assert(r3b.feedback.aiFill && r3b.feedback.labels.want === 'fear' && r3b.feedback.labels.by === 'manual', '补判动了手改的三项或没补上：' + JSON.stringify(r3b.feedback));
+    assert(/补判完/.test(d.getElementById('fillOut').textContent), '补判未报完成');
+    w.eval('LLM.chat = window._fillOrig');
+    await w.ChuanRenCases.store.remove(r2.id); await w.ChuanRenCases.store.remove(r3.id); await w.ChuanRenCases.refresh();
+    d.querySelector('#caseTabSeg button[data-tab="stats"]').click(); }
+  console.log('✓ AI 盲标代填：与时间无关不计应期、方位与失物几项、手填优先、旧案例补判');
   // 离题检测与问法提示
   assert(w.QimenReading.offChart('石头是自然界中的矿物集合体，建议寻求专业的心理健康顾问的建议。').off === true, '离题回复未判出');
   assert(w.QimenReading.offChart('用神生门落艮八宫，乘天任、值符，旺相不空；日干落震三宫。').off === false, '照盘回复误判离题');
@@ -412,4 +457,4 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   assert(!errors.length, '页面报错：' + errors.join(' / '));
   console.log('冒烟通过，无脚本报错。');
   w.close(); srv.close();
-})().catch((e) => { console.error(e.message); process.exit(1); });
+})().catch((e) => { console.error(process.env.SMOKE_STACK ? e.stack : e.message); process.exit(1); });

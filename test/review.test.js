@@ -112,3 +112,14 @@ test('并入与汇总：只加 review 一栏；按类别汇总断错与偏差', 
   assert.deepEqual(sm.misweighted[0], ['奇门·宫中门星神干·高估', 1]);
   assert.equal(sm.lessons[0].lesson, 'L');
 });
+
+test('复盘对错：方位空着用 AI 代填并注明；判为与时间无关的题，规则 7 不计', () => {
+  const ai = Object.fromEntries(RV.ruleCheck(rec({ fb: { actualGong: '', aiFill: { gong: 3, dir: '东' } } })).map((r) => [r.id, r]));
+  assert.equal(ai.r5.result, '对');
+  assert.match(ai.r5.why, /AI 从实况代填/);
+  const un = Object.fromEntries(RV.ruleCheck(rec({ fb: { aiFill: { timed: false } } })).map((r) => [r.id, r]));
+  assert.equal(un.r7.result, '—');
+  assert.match(un.r7.why, /与时间无关/);
+  const back = Object.fromEntries(RV.ruleCheck(rec({ fb: { aiFill: { timed: false }, timedSet: 'yes' } })).map((r) => [r.id, r.result]));
+  assert.equal(back.r7, '错');   // 手改为与时间有关，照旧计
+});

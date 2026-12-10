@@ -93,8 +93,49 @@ test('标注员提示只含问句与实况；输出严格校验', () => {
   assert.ok(p.user.includes('会不会被裁员') && p.user.includes('没有我'));
   assert.match(p.system, /看不到盘/);
   const ok = CB.parseLabel('```{"isYesNo":true,"event":"被裁员","want":"fear","happened":"no"}```');
-  assert.deepEqual(ok, { ok: true, labels: { type: 'yesno', want: 'fear', happened: 'no', event: '被裁员' } });
+  assert.deepEqual(ok, { ok: true, labels: { type: 'yesno', want: 'fear', happened: 'no', event: '被裁员' }, fill: { timed: null } });
   assert.equal(CB.parseLabel('{"isYesNo":"yes","want":"fear","happened":"no"}').ok, false);
   assert.equal(CB.parseLabel('{"isYesNo":true,"want":"maybe","happened":"no"}').ok, false);
   assert.equal(CB.parseLabel('无').ok, false);
+});
+
+test('同一次判读另标题目与时间有无关系、代填明说的方位与失物行人几项；不合法的只丢那一项', () => {
+  const lost = CB.labelPrompt('钥匙能找到吗', '在东北角沙发缝找到', { domain: 'lost_item' });
+  assert.match(lost.user, /wuZai/); assert.match(lost.user, /timed/); assert.match(lost.user, /不要从地名或常识推方向/);
+  assert.doesNotMatch(CB.labelPrompt('会升职吗', '升了').user, /wuZai|renGui/);
+  assert.match(CB.labelPrompt('他几时回', '周五回来了', { domain: 'traveler' }).user, /renGui/);
+  const p = CB.parseLabel('{"isYesNo":true,"want":"hope","happened":"yes","timed":"false","dir":"东北","wuZai":"yes","zhaoHui":"maybe","weiZhi":"沙发缝","renGui":"yes"}', { domain: 'lost_item' });
+  assert.equal(p.ok, true);
+  assert.deepEqual(p.fill, { timed: false, dir: '东北', gong: 8, wuZai: 'yes', weiZhi: '沙发缝' });   // zhaoHui 不合法丢掉；renGui 不属失物
+  const q = CB.parseLabel('{"isYesNo":false,"want":"?","happened":"?","timed":true,"dir":"上海"}');
+  assert.deepEqual(q.fill, { timed: true });   // 方向只认八方
+  assert.equal(CB.parseLabel('{"isYesNo":true,"want":"hope","happened":"yes","timed":"nope"}').fill.timed, null);
+});
+
+test('回填栏：手填优先，空着的用 AI 代填；判为与时间无关的不进应期账本', () => {
+  const fb = (o) => ({ feedback: Object.assign({ archived: true, note: 'x' }, o) });
+  assert.equal(CB.gongOf(fb({ actualGong: '3', aiFill: { gong: 8 } })), '3');
+  assert.equal(CB.gongOf(fb({ actualGong: '', aiFill: { gong: 8 } })), '8');
+  assert.deepEqual(CB.s8Of(fb({ s8: { wuZai: '?' }, aiFill: { wuZai: 'yes', zhaoHui: 'no' } })), { wuZai: '?', zhaoHui: 'no' });
+  assert.equal(CB.timedOf(fb({ aiFill: { timed: false } })), false);
+  assert.equal(CB.timedOf(fb({ aiFill: { timed: false }, timedSet: 'yes' })), true);   // 手改优先
+  assert.equal(CB.timedOf(fb({})), null);
+  assert.equal(CB.yingQiOk(fb({ actualDayZhi: '子', aiFill: { timed: false } })), false);
+  assert.equal(CB.yingQiOk(fb({ actualDayZhi: '子' })), true);                         // 还没判的照旧收
+  assert.equal(CB.yingQiOk(fb({ actualDayZhi: '子', aiFill: { timed: null } })), true);   // 看不出的照旧收
+  assert.equal(CB.yingQiOk(fb({})), false);
+  assert.equal(CB.needsLabel(fb({})), 'all');
+  assert.equal(CB.needsLabel(fb({ labels: { type: 'other' } })), 'extra');
+  assert.equal(CB.needsLabel({ feedback: { archived: true, note: 'x', type: 'yesno', want: 'hope', happened: 'yes' } }), 'extra');   // 旧版手填
+  assert.equal(CB.needsLabel(fb({ labels: { type: 'other' }, aiFill: { timed: null } })), '');
+  assert.equal(CB.needsLabel(fb({ note: '' })), '');
+
+  // 规则 7、规则 4：与时间无关的不计，另记题数；规则 5：AI 代填的方位计入并标出
+  const r7 = (zhi, o) => Object.assign({ id: zhi + JSON.stringify(o), question: 'q' + zhi + JSON.stringify(o), rulesVersion: '2.3.0',
+    votes: [{ rule: 7, applicable: true, picks: ['子'], method: 'qimen-first' },
+      { rule: 5, applicable: true, secondGongs: [8], qimenGong: 1 }] }, fb(Object.assign({ actualDayZhi: zhi }, o)));
+  const s = CB.stats([r7('子', {}), r7('丑', { aiFill: { timed: false } }), r7('子', { note: 'y', aiFill: { timed: true, gong: 8 } })], { rulesVersion: '2.3.0' });
+  assert.deepEqual([s.rule7.n, s.rule7.hit, s.rule7.untimed], [2, 2, 1]);
+  assert.deepEqual([s.rule5.n, s.rule5.second, s.rule5.byAi], [1, 1, 1]);
+  assert.equal(s.pending, 3);   // 三条都还没判是非题三项
 });
