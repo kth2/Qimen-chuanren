@@ -280,31 +280,39 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   // AI 盲标顺带代填：题目与时间有无关系、明说的方位、失物几项；手填优先；旧案例可补判
   { const recs = await w.ChuanRenCases.store.list(), r0 = recs.find((r) => !(r.feedback && r.feedback.archived)) || recs[0];
     w.eval(`window._fillOrig = LLM.chat; LLM.chat = async (s, u, a, b) => /标注员/.test(s)
-      ? (window._fillSeen = u, '{"isYesNo":true,"event":"找钥匙","want":"hope","happened":"yes","timed":false,"dir":"东北","wuZai":"yes","zhaoHui":"yes","weiZhi":"沙发缝"}') : window._fillOrig(s, u, a, b);`);
+      ? (window._fillSeen = u, '{"isYesNo":true,"event":"找钥匙","want":"hope","happened":"yes","timed":false,"dir":"东北","wuZai":"yes","zhaoHui":"yes","weiZhi":"沙发缝","yqDate":"' + (window._yq || '') + '","yqGz":"","yqGzMonth":""}') : window._fillOrig(s, u, a, b);`);
     const r2 = JSON.parse(JSON.stringify(r0)); r2.id = r0.id + 'F'; r2.question = '钥匙放哪了'; r2.input.domain = 'lost_item'; r2.feedback = null;
     await w.ChuanRenCases.store.save(r2);
     d.querySelector('#caseTabSeg button[data-tab="open"]').click(); await w.ChuanRenCases.refresh(); await sleep(50);
     let box = d.querySelector(`.fb[data-id="${r2.id}"]`);
-    box.querySelector('[data-k="note"]').value = '在东北角沙发缝里找到';
+    box.querySelector('[data-k="note"]').value = '次日在东北角沙发缝里找到';
     box.querySelector('input[value="happened"]').checked = true;
-    box.querySelector('[data-k="date"]').value = '2026-11-20';
+    { const a0 = String(r2.input.date).slice(0, 10), t = Date.parse(a0 + 'T00:00:00Z') + 864e5; w._yq = new Date(t).toISOString().slice(0, 10); }
     box.querySelector('[data-s8="zhaoHui"]').value = 'no';   // 手填与 AI 不同：手填为准
     box.querySelector('button[data-act="archive"]').click();
     for (let i = 0; i < 60 && !((await w.ChuanRenCases.store.get(r2.id)).feedback || {}).aiFill; i++) await sleep(50);
     const got = await w.ChuanRenCases.store.get(r2.id), F = got.feedback.aiFill;
     assert(/wuZai/.test(w._fillSeen) && !/规则|天盘|三传/.test(w._fillSeen), '标注员提示缺失物几项，或带进了盘：' + w._fillSeen);
     assert(F && F.timed === false && F.gong === 8 && F.wuZai === 'yes' && F.by === 'ai', 'AI 代填未存：' + JSON.stringify(F));
+    assert(/【起盘】/.test(w._fillSeen) && F.date === w._yq && F.dayZhi && F.dateHow === '公历' && F.v === w.ChuanRenCasebook.FILL_V, 'AI 未代填应期：' + JSON.stringify(F));
     const CBk = w.ChuanRenCasebook;
     assert(CBk.s8Of(got).zhaoHui === 'no' && CBk.s8Of(got).wuZai === 'yes' && CBk.gongOf(got) === '8' && CBk.yingQiOk(got) === false, '手填优先／应期排除不对');
     d.querySelector('#caseTabSeg button[data-tab="done"]').click(); await sleep(30);
     box = d.querySelector(`.fb[data-id="${r2.id}"]`);
     assert(/题目与时间无关/.test(box.textContent) && /不进应期账本/.test(box.textContent), '回填卡未标与时间无关');
     assert(/AI 从实况代填：东北/.test(box.textContent) && /AI 代填：是/.test(box.textContent), '回填卡未显示 AI 代填');
+    assert(box.textContent.includes('AI 从实况代填：' + w._yq), '回填卡未显示 AI 代填的应期');
     // 手改：判为与时间有关
     box.querySelector('[data-lab="timed"]').value = 'yes';
     box.querySelector('button[data-act="label-save"]').click();
     for (let i = 0; i < 40 && (await w.ChuanRenCases.store.get(r2.id)).feedback.timedSet !== 'yes'; i++) await sleep(50);
     assert(CBk.yingQiOk(await w.ChuanRenCases.store.get(r2.id)) === true, '手改「与时间有关」未生效');
+    // 手填应期与实况所写不同：回填卡提醒、准确率页报条数
+    { const c2 = await w.ChuanRenCases.store.get(r2.id); c2.feedback.actualDate = '2026-12-31'; c2.feedback.actualDayZhi = '巳'; await w.ChuanRenCases.store.save(c2); await w.ChuanRenCases.refresh();
+      d.querySelector('#caseTabSeg button[data-tab="done"]').click(); await sleep(30);
+      { const cc = await w.ChuanRenCases.store.get(r2.id); assert(/实况里写的是/.test(d.querySelector(`.fb[data-id="${r2.id}"]`).textContent), '手填应期与实况不同未提醒：' + JSON.stringify(cc.feedback.aiFill) + cc.feedback.actualDate + d.querySelector(`.fb[data-id="${r2.id}"]`).textContent.slice(0, 400)); }
+      d.querySelector('#caseTabSeg button[data-tab="stats"]').click(); await sleep(30);
+      assert(/手填的实际应期与实况里写的日期不同/.test(d.getElementById('caseBody').textContent), '准确率页未报应期不符'); }
     // 旧案例补判：有三项、没代填的只补代填，不动三项
     const r3 = JSON.parse(JSON.stringify(got)); r3.id = r0.id + 'G'; r3.question = '老题'; r3.feedback = { archived: true, note: '老实况', verdict: 'happened',
       labels: { type: 'yesno', want: 'fear', happened: 'no', by: 'manual' } };

@@ -88,6 +88,11 @@
   const VERDICT_BTNS = [['happened', '完全应验'], ['partial', '部分应验'], ['not_happened', '未应验'], ['opposite', '结果相反']];
   const WANT_L = { hope: '盼它发生', fear: '怕它发生', '?': '盼怕看不出' };
   const HAP_L = { yes: '发生了', no: '没发生', partial: '部分发生', '?': '实况没说清' };
+  /** 某天的日柱、月柱（AI 代填应期时对日历用） */
+  function pillarsOf(iso) {
+    const s = QM.qimen.calculate(new Date(iso + 'T12:00'), { type: '四柱', method: '时家', purpose: '综合', location: '默认位置' }).siZhu;
+    return { day: s.day, month: s.month };
+  }
   function askDayOf(c) { const m = String((c.input || {}).date || '').match(/^\d{4}-\d{2}-\d{2}/); return m ? m[0] : ''; }
   function labelLine(c) {
     const f = c.feedback || {}, l = CB.labels(c);
@@ -131,6 +136,15 @@
       <div class="muted" style="font-size:11px;">影子追踪 v2 用（${dom === 'lost_item' ? '失物' : '行人'}）：几项分开填，不知道就选不知道。空着的由 AI 只看实况代填，不对再改。</div>
       ${qs.map(([k, t]) => `<div>${t} ${sel(k)}</div>`).join('')}${loc}</div>`;
   }
+  /** 实际应期旁的 AI 代填提示：手填空着时显示代填值；手填了又与实况所写不同时提醒 */
+  function aiDateHint(c) {
+    const f = c.feedback || {}, a = f.aiFill || {};
+    if (!a.date) return '';
+    const label = `${esc(a.date)}（${esc(a.dayZhi || '')}日）`;
+    if (!f.actualDate) return ` <span class="muted ai-fill">AI 从实况代填：${label}</span>`;
+    if (a.date !== f.actualDate) return ` <span class="ai-fill">⚠ 实况里写的是 ${label}，与这里填的不同；以这里为准，不对请改</span>`;
+    return '';
+  }
   function feedbackForm(c) {
     const f = c.feedback || {};
     const day = askDayOf(c);
@@ -138,10 +152,11 @@
       <div class="muted">① 实际发生了什么？（用你自己的话写，越具体越好——判读与复盘全靠这段）</div>
       <textarea data-k="note" rows="2" style="width:100%;box-sizing:border-box;" placeholder="例：最后没借到钱；周三下午对方才回电话">${esc(f.note || '')}</textarea>
       <div>② ${c.ai ? '当时的 AI 解读' : '这一卦'}：${VERDICT_BTNS.map(([v, t]) => `<label><input type="radio" name="vd-${c.id}" value="${v}" ${f.verdict === v ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
-      <details class="fb-more"${f.actualDate || f.actualGong ? ' open' : ''}><summary class="muted">选填：实际应期、实际方位（核对应期、方位规则用）</summary>
+      <details class="fb-more"${f.actualDate || f.actualGong || CB.dateConflict(c) ? ' open' : ''}><summary class="muted">选填：实际应期、实际方位（核对应期、方位规则用）</summary>
         实际应期 <input type="date" data-k="date" value="${esc(f.actualDate || '')}">
         ${day ? `<button class="btn" type="button" data-day="0" style="padding:1px 6px;font-size:12px;background:#666;">占问当天</button>
         <button class="btn" type="button" data-day="1" style="padding:1px 6px;font-size:12px;background:#666;">次日</button>` : ''}
+        ${aiDateHint(c)}
         <div class="muted" style="font-size:11px;">实际应期＝事情发生的那一天，不是今天回填的日子；问题与时间无关（射覆、是什么病……）就留空。规则 7 的应期命中靠它计。</div>
         ${s8Fields(c)}
         实际方位 <select data-k="gong"><option value="">${f.aiFill && f.aiFill.gong ? '照 AI' : '不适用'}</option>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((g) => `<option value="${g}" ${String(f.actualGong) === String(g) ? 'selected' : ''}>${GONG[g]}</option>`).join('')}</select>${!f.actualGong && f.aiFill && f.aiFill.gong ? ` <span class="muted ai-fill">AI 从实况代填：${esc(f.aiFill.dir)}（${GONG[f.aiFill.gong]}）</span>` : ''}
@@ -179,13 +194,17 @@
     tag('AI 判读中（只看问句与实况）…');
     try {
       const dom = window.LiurenShadow2 ? window.LiurenShadow2.domainOf(c) : (c.input || {}).domain;
-      const pr = CB.labelPrompt(c.question, c.feedback.note, { domain: dom });
+      const pr = CB.labelPrompt(c.question, c.feedback.note, { domain: dom, askDate: (c.input || {}).date });
       const p = CB.parseLabel(await LLM.chat(pr.system, pr.user, null, (m) => tag(m)), { domain: dom });
       if (!p.ok) { tag('判读失败：' + p.error + '，可按「请 AI 重新判读」或手填'); return false; }
       const u = (LLM.lastUsed && LLM.lastUsed()) || LLM.info();
       const stamp = { by: 'ai', model: u ? `${u.provider}/${u.model}` : '', at: new Date().toISOString() };
       if (mode !== 'extra') c.feedback.labels = Object.assign(p.labels, stamp);
-      c.feedback.aiFill = Object.assign(p.fill, stamp);
+      // 应期：AI 读到的日期要对得上日历与实况原文才收（CB.resolveDate）；对不上的只记原样与缘由
+      const yq = CB.resolveDate(p.fill.yqRaw, c.feedback.note, (c.input || {}).date, pillarsOf);
+      if (yq && yq.date) Object.assign(p.fill, { date: yq.date, dayZhi: yq.dayZhi, dateHow: yq.how });
+      else if (yq && yq.reject) p.fill.dateReject = yq.reject;
+      c.feedback.aiFill = Object.assign(p.fill, { v: CB.FILL_V }, stamp);
       await store.save(c);
       tag('');
       return true;
@@ -445,9 +464,10 @@
     let h = `<p>AI 解读应验：${s.aiHit.n} 条，完全应验 ${hc.happened}、部分 ${hc.partial}、未应验 ${hc.not_happened}、相反 ${hc.opposite}；
       应验分 <b>${s.aiHit.avg == null ? '—' : (s.aiHit.avg * 100).toFixed(1) + '%'}</b> <span class="muted">（完全 1、部分 0.5，同奇门 app）</span></p>`;
     h += `<p>已归档 ${s.archived} 条（去重后），其中可计分的是非题 ${s.yesno} 题：如愿 ${s.pos}、不如愿 ${s.neg}。${s.unlabeled ? `<br><span class="muted">还有 ${s.unlabeled} 条没判读（AI 未设置或判读失败），暂不进规则计分。</span>` : ''}<br>${nextTxt}。</p>`;
-    if (s.pending) h += `<p class="fill-box">有 ${s.pending} 条旧案例还没让 AI 判「题目与时间有无关系」、代填方位与失物行人几项（AI 只看问句与实况；你手填过的不动）。
+    if (s.pending) h += `<p class="fill-box">有 ${s.pending} 条旧案例还没让 AI 判「题目与时间有无关系」、代填应期日期、方位与失物行人几项（AI 只看问句与实况；你手填过的不动）。
       <button class="btn" id="fillBtn" style="padding:2px 10px;font-size:12px;">补判这 ${s.pending} 条</button> <span class="muted" id="fillOut">${esc(fillMsg)}</span></p>`;
     else if (fillMsg) h += `<p class="fill-box muted" id="fillOut">${esc(fillMsg)}</p>`;
+    if (s.conflicts) h += `<p class="fill-box">有 ${s.conflicts} 条手填的实际应期与实况里写的日期不同（多半是把回填那天当成了应期）。在「已归档」里找标 ⚠ 的几条核一下。</p>`;
     h += `<div class="tbl-wrap"><table class="rule-table acc-table"><thead><tr><th>判断</th><th>题数</th><th>平衡准确率</th><th>准确率</th><th>同题对比<br><span class="muted" style="font-weight:normal;">规则对／AI 对</span></th><th>判定</th></tr></thead><tbody>`;
     h += `<tr><td>AI 结论（奇门为主，基准；方向由应验程度推出）</td><td>${s.ai.n}</td><td>${pct(s.ai.balanced)}</td><td>${pct(s.ai.acc)}</td><td class="muted">—</td><td class="muted">—</td></tr>`;
     h += `<tr><td>五行推理 v1</td><td>${s.wuxing.n}</td><td>${pct(s.wuxing.balanced)}</td><td>${pct(s.wuxing.acc)}</td><td class="muted">—</td><td class="muted">参照</td></tr>`;
@@ -458,7 +478,7 @@
     h += `</tbody></table></div>`;
     h += `<p style="margin-top:8px;">规则 5 方位（只计第二方位与奇门方位不同的方位题）：${s.rule5.n} 题${s.rule5.byAi ? `（其中 ${s.rule5.byAi} 题由 AI 从实况代填）` : ''}，第二方位命中 ${s.rule5.second}，奇门方位命中 ${s.rule5.qimen}。<br>
       规则 4 应期候选（末传支日）：${s.rule4YingQi.n} 题有实际应期，命中 ${s.rule4YingQi.hit}。<br>
-      规则 7 应期融合·穿壬：${s.rule7.n} 题有实际应期，命中 ${s.rule7.hit}（瞎猜期望 ${s.rule7.expect}）${s.rule7.untimed ? `；另有 ${s.rule7.untimed} 题判为与时间无关，应期不计` : ''}。<br>
+      规则 7 应期融合·穿壬：${s.rule7.n} 题有实际应期${s.rule7.byAi ? `（其中 ${s.rule7.byAi} 题由 AI 从实况代填）` : ''}，命中 ${s.rule7.hit}（瞎猜期望 ${s.rule7.expect}）${s.rule7.untimed ? `；另有 ${s.rule7.untimed} 题判为与时间无关，应期不计` : ''}。<br>
       其中 v2.3 贵人冲空（单看贵人之支）：${s.rule7.gui.n} 题，命中 ${s.rule7.gui.hit}（瞎猜期望 ${s.rule7.gui.expect}）。</p>
       <p class="muted">规则账本按版本分开：只计本版（v${esc(String((window.ChuanRenRules || {}).VERSION || '').split('.')[0])}）录入的案例；AI 与五行 v1 全计。</p>`;
     h += shadowHtml();

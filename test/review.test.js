@@ -123,3 +123,9 @@ test('复盘对错：方位空着用 AI 代填并注明；判为与时间无关�
   const back = Object.fromEntries(RV.ruleCheck(rec({ fb: { aiFill: { timed: false }, timedSet: 'yes' } })).map((r) => [r.id, r.result]));
   assert.equal(back.r7, '错');   // 手改为与时间有关，照旧计
 });
+
+test('复盘对错：应期空着用 AI 从实况代填的日支并注明', () => {
+  const by = Object.fromEntries(RV.ruleCheck(rec({ fb: { actualDayZhi: '', actualDate: '', aiFill: { date: '2026-10-31', dayZhi: '未' } } })).map((r) => [r.id, r]));
+  assert.equal(by.r7.result, '对');
+  assert.match(by.r7.why, /AI 从实况代填/);
+});
