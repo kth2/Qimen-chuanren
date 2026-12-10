@@ -8,7 +8,18 @@ test('第一次评估：停止 1、2、3、4、9、10；通过 6；继续 8', ()
   assert.equal(ES.statusOf(6), '通过');
   assert.equal(ES.statusOf(8), '继续');
   assert.equal(ES.statusOf(5), '');
-  assert.equal(ES.statusOf(7), '');
+  assert.equal(ES.statusOf(7), '停止');   // 规则 7 另于 2026-12-10 评估
+  assert.deepEqual(ES.STOPPED_ALL, [1, 2, 3, 4, 7, 9, 10]);
+});
+
+test('规则 7 评估（2026-12-10）：记下的数照口径判，确为停止', () => {
+  const CB = require('../core/casebook.js');
+  const t = ES.EVAL_R7.test;
+  assert.ok(t.n >= CB.R7_EVAL.points[0].n, '第一次评估点须已到');
+  const v = t.ratio >= CB.R7_EVAL.ratio && t.p < CB.R7_EVAL.p ? '通过' : t.hit <= t.expect ? '停止' : '继续';
+  assert.equal(ES.EVAL_R7.verdict, v);
+  assert.equal(ES.evalAt(7), '2026-12-10');
+  assert.equal(ES.evalAt(1), '2026-12-01');
 });
 
 test('记下的判定与规格的判法相符（高 AI 5 点且 ≥55% 通过；低于 AI 停止；其余继续）', () => {

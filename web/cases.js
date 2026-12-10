@@ -463,6 +463,7 @@
     if (pending && t.verdict) t = Object.assign({}, t, { verdict: '', held: true });
     const nx = t.next ? `离${t.next.label}：${t.n}／${t.next.n} 题` : '两次评估都已到';
     return `<b>规则 7 检验集</b>（2026-11-05 起录入）：${t.n} 题命中 ${t.hit}，瞎猜期望 ${t.expect}${t.ratio == null ? '' : `，${t.ratio} 倍`}${t.p == null ? '' : `，p＝${t.p}`}　判定：${t.verdict ? `<b>${t.verdict}</b>` : t.held ? '<span class="muted">先补判（上方按钮），补完才判</span>' : '<span class="muted">未到评估点</span>'}<br>
+      ${ES && ES.EVAL_R7 ? `<span class="muted">定案：${ES.EVAL_R7.at} 第一次评估判<b>${ES.EVAL_R7.verdict}</b>（${ES.EVAL_R7.test.n} 题命中 ${ES.EVAL_R7.test.hit}，瞎猜 ${ES.EVAL_R7.test.expect}），已不送进 AI 解读；第二次评估在 ≥100 题时。</span><br>` : ''}
       <span class="muted">${nx}。口径：≥1.5 倍且 p＜0.05 通过；命中不多于瞎猜期望停止；其余第一次继续、第二次停止。上面一行含定规格前的案例，只作参照。</span>`;
   }
   const ES = window.ChuanRenEvalStatus;   // 第一次评估的定案（core/evalStatus.js）
@@ -520,18 +521,26 @@
   async function importCases(file) {
     try {
       const data = JSON.parse(await file.text());
-      // 应期更正文件：只改所列案例的「实际应期」一栏（空串＝清空），日支随之重算；别的栏一概不动
+      // 更正文件：只改所列案例的「实际应期」一栏（空串＝清空，日支随之重算），
+      // 和／或换上「补判」代填（aiFill；只在案例的实况与文件里所记的一字不差时才换，实况改过的跳过）；别的栏一概不动
       if (data.format === 'qimen-chuanren-yingqi-patch') {
-        let done = 0, same = 0, miss = 0;
+        let done = 0, same = 0, miss = 0, fill = 0, stale = 0;
         for (const p of data.patches || []) {
           const c = await store.get(p.id);
           if (!c || !c.feedback) { miss++; continue; }
-          if ((c.feedback.actualDate || '') === (p.actualDate || '')) { same++; continue; }
-          c.feedback.actualDate = p.actualDate || '';
-          c.feedback.actualDayZhi = dayZhiOf(c.feedback.actualDate);
-          await store.save(c); done++;
+          let changed = false;
+          if ('actualDate' in p) {
+            if ((c.feedback.actualDate || '') === (p.actualDate || '')) same++;
+            else { c.feedback.actualDate = p.actualDate || ''; c.feedback.actualDayZhi = dayZhiOf(c.feedback.actualDate); done++; changed = true; }
+          }
+          if (p.aiFill) {
+            if (String(c.feedback.note || '').trim() === String(p.note || '').trim()) { c.feedback.aiFill = p.aiFill; fill++; changed = true; }
+            else stale++;
+          }
+          if (changed) await store.save(c);
         }
-        $('caseSaveTag').textContent = `应期更正：改了 ${done} 例，原已相同 ${same} 例，找不到 ${miss} 例`;
+        $('caseSaveTag').textContent = `应期更正：改了 ${done} 例，原已相同 ${same} 例，找不到 ${miss} 例` +
+          (fill || stale ? `；补判代填换上 ${fill} 例${stale ? `，实况已改过而跳过 ${stale} 例` : ''}` : '');
         await refresh();
         return;
       }
