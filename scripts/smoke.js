@@ -209,13 +209,37 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     d.getElementById('inDomain').value = keep.dom; d.getElementById('inDomain').dispatchEvent(new w.Event('change', { bubbles: true }));
     d.getElementById('castBtn').click();
     console.log('✓ 规则 7 v2.3：贵人冲空加取丑；12-10 评估停止后不进 AI，应期只走奇门一路'); }
-  w.eval("LLM.chat = async (s, u, onTok) => { onTok('## 结论\\n可成。'); return '## 结论\\n可成。\\n\\n## 穿壬旁证\\n规则1 弃权'; }");
+  // 两份断语：奇门断与六壬断同时发出；六壬断只给六壬材料（kt 2026-12-20）
+  w.eval(`window._calls = []; LLM.chat = async (s, u, onTok) => { window._calls.push({ s, u });
+    if (/独立于奇门的一份六壬断/.test(s)) { onTok('## 用神'); return '## 用神\\n财爻。\\n【六壬断】所问之事：不会发生；在何处：—；应期：酉'; }
+    onTok('## 结论\\n可成。'); return '## 结论\\n可成。\\n\\n## 穿壬旁证\\n规则1 弃权\\n【奇门断】所问之事：会发生；在何处：—；应期：酉'; }`);
   d.getElementById('aiQuestion').value = '这次投资能赚钱吗';
   d.getElementById('aiBtn').click();
   for (let i = 0; i < 50 && d.getElementById('aiStatus').textContent !== '完成'; i++) await sleep(50);
   assert(d.getElementById('aiStatus').textContent === '完成', 'AI 未完成：' + d.getElementById('aiStatus').textContent);
   assert(/穿壬旁证/.test(d.getElementById('aiAnswer').textContent), 'AI 答案未显示');
-  console.log('✓ AI 解读：假模型流式作答，答案已渲染');
+  for (let i = 0; i < 40 && !(w._lastAI && w._lastAI.lr); i++) await sleep(50);
+  { const qmCall = w._calls.find((c) => !/独立于奇门/.test(c.s)), lrCall = w._calls.find((c) => /独立于奇门/.test(c.s));
+    assert(w._calls.length === 2 && qmCall && lrCall, '应同时发出奇门断、六壬断两份：' + w._calls.length + ' ' + d.getElementById('aiLrStatus').textContent);
+    assert(/结尾最后一行固定格式[^\n]*【奇门断】所问之事/.test(qmCall.u), '奇门断缺结论行要求');
+    assert(/四课：/.test(lrCall.u) && /三传/.test(lrCall.u) && /六壬推理/.test(lrCall.u) && /本份断语的主要依据/.test(lrCall.u), '六壬断缺课传或推理');
+    assert(!/纲要|值符|值使|休门|生门|伤门|杜门|死门|惊门|天蓬|天芮|天冲|天辅|天英|天心|天任|[坎坤震巽乾兑艮离][一二三四六七八九]宫|奇门\d宫|规则\d|穿壬·六壬层/.test(lrCall.u + lrCall.s.replace('独立于奇门', '').replace('不要提奇门', '').replace('看不到奇门盘', '')), '六壬断混进了奇门或规则材料：' + ((lrCall.u + lrCall.s.replace('独立于奇门', '').replace('不要提奇门', '').replace('看不到奇门盘', '')).match(/.{0,40}(纲要|值符|值使|休门|生门|伤门|杜门|死门|惊门|天蓬|天芮|天冲|天辅|天英|天心|天任|[坎坤震巽乾兑艮离][一二三四六七八九]宫|奇门\d宫|规则\d|穿壬·六壬层).{0,40}/) || [''])[0]);
+    const ratio = (lrCall.s.length + lrCall.u.length) / (qmCall.s.length + qmCall.u.length);
+    assert(ratio < 0.35, '六壬断提示词应远小于奇门断：' + ratio.toFixed(2));
+    if (process.env.DUMP_LR) console.log(lrCall.s + '\n-----\n' + lrCall.u);
+    console.log(`  六壬断提示词约为奇门断的 ${(ratio * 100).toFixed(0)}%（${lrCall.s.length + lrCall.u.length} 对 ${qmCall.s.length + qmCall.u.length} 字）`);
+    assert(/六壬断/.test(d.getElementById('aiLrAnswer').textContent) && d.getElementById('aiLrAnswer').style.display === 'block', '六壬断未显示');
+    const cmp = d.getElementById('aiCmp');
+    assert(cmp.style.display === 'block' && /会发生/.test(cmp.textContent) && /不会发生/.test(cmp.textContent) && /异/.test(cmp.textContent) && /同/.test(cmp.textContent), '对照表不对：' + cmp.textContent);
+    // 重问只重跑奇门那份
+    w._calls.length = 0;
+    d.getElementById('aiRetryBtn').click();
+    for (let i = 0; i < 50 && w._calls.length < 1; i++) await sleep(50);
+    await sleep(100);
+    assert(w._calls.length === 1 && !/独立于奇门/.test(w._calls[0].s), '重问应只重跑奇门断：' + w._calls.length);
+    for (let i = 0; i < 40 && !(w._lastAI && w._lastAI.lr); i++) await sleep(50);
+    assert(w._lastAI.lr && /【六壬断】/.test(w._lastAI.lr.answer), '重问后六壬断应沿用'); }
+  console.log('✓ AI 解读：奇门断、六壬断同时作答并对照；六壬断只给六壬材料；重问只重跑奇门断');
   // 六壬推理逐条「问」：请 AI 讲这一条
   { w.eval("window._askCalls = []; const _orig = LLM.chat; window._origChat = _orig; LLM.chat = async (s, u, onTok) => { window._askCalls.push({ s, u }); onTok('这一条说的是……'); return '这一条说的是……（讲解完）'; }");
     const btn = d.querySelector('#tuiliPanel .tl-ask');
@@ -236,6 +260,8 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   d.getElementById('caseSaveBtn').click();
   for (let i = 0; i < 40 && !d.querySelector('.case-card'); i++) await sleep(50);
   assert(/含 AI 解读/.test(d.getElementById('caseSaveTag').textContent), '存案例未带 AI 解读：' + d.getElementById('caseSaveTag').textContent);
+  { const all = await w.ChuanRenCases.store.list(), r = all.find((x) => x.ai && /投资能赚钱/.test(x.question));
+    assert(r && r.aiLr && /【六壬断】/.test(r.aiLr.answer) && r.aiLr.model, '存案例未带六壬断'); }
   const fb = d.querySelector('.case-card .fb');
   // 回填同奇门 app：只写实况、选应验程度；是非题／盼怕／发生由 AI 标注员只看问句与实况代标
   fb.querySelector('button[data-act="archive"]').click();

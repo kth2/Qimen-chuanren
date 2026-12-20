@@ -221,3 +221,30 @@ test('「与时间有无关系」v3 定义：有一问要等以后见分晓即�
   assert.doesNotMatch(u, /东西现在在哪/);   // v2 的这个例子把失物题带偏了
   assert.equal(CB.FILL_V, 3);
 });
+
+test('两份断语：结论行取最后一条；对照盲标的盼怕换成如愿与否；「不定」不计；同题对比', () => {
+  assert.deepEqual(CB.parseDuan('上文……\n【六壬断】所问之事：不会发生；在何处：西方金属小盒里；应期：—', '六壬断'), { event: 'no', where: '西方金属小盒里', when: '' });
+  assert.deepEqual(CB.parseDuan('【奇门断】所问之事：会发生；在何处：—；应期：酉、戌。', '奇门断'), { event: 'yes', where: '', when: '酉、戌' });
+  assert.equal(CB.parseDuan('【奇门断】所问之事：会发生', '六壬断'), null);
+  const mk = (id, want, happened, qm, lr) => ({ id, question: 'q' + id, createdAt: '2026-12-21T00:00:00Z', rulesVersion: '2.3.0',
+    ai: { answer: '……\n【奇门断】所问之事：' + qm, model: 'm' }, aiLr: lr ? { answer: '【六壬断】所问之事：' + lr, model: 'm' } : null,
+    feedback: { archived: true, note: 'n' + id, verdict: 'happened', labels: { type: 'yesno', want, happened } } });
+  const r1 = mk(1, 'hope', 'yes', '会发生', '不会发生');   // 奇门对、六壬错
+  const r2 = mk(2, 'fear', 'no', '会发生', '不会发生');    // 怕的事没发生：如愿；奇门断「会发生」＝不如愿 → 错；六壬对
+  const r3 = mk(3, 'hope', 'no', '不会发生', '不定');      // 六壬不定不计
+  const r4 = mk(4, 'hope', 'yes', '会发生', null);         // 没有六壬断
+  assert.equal(CB.duanPred(r2, 'qm'), false);
+  assert.equal(CB.duanPred(r2, 'lr'), true);
+  assert.equal(CB.duanPred(r3, 'lr'), null);
+  const d = CB.stats([r1, r2, r3, r4], { rulesVersion: '2.3.0' }).duan;
+  assert.deepEqual([d.qm.n, d.lr.n, d.undecided, d.withLr], [4, 2, 1, 3]);
+  assert.deepEqual(d.both, { n: 2, qm: 1, lr: 1, agree: 0, agreeRight: 0 });
+});
+
+test('存案例：有六壬断就另存 aiLr', () => {
+  const ctx = { dateStr: '2026-12-20 08:00', school: 'zhuanpan', ui: '失物', pan: { siZhu: {}, juShu: null },
+    res: { rules: [], version: '2.3.0', yueJiang: { yueJiang: '寅' }, liuren: { xunKong: [] }, sanChuan: { chuan: [], name: '' }, quYong: {} } };
+  const r = CB.makeRecord({ id: 'x', now: '2026-12-20T00:00:00Z', ctx, question: '钥匙在哪', ai: { answer: '奇门', model: 'g', lr: { answer: '【六壬断】所问之事：不定', model: 'g' } } });
+  assert.deepEqual(r.aiLr, { answer: '【六壬断】所问之事：不定', model: 'g' });
+  assert.equal(CB.makeRecord({ id: 'y', now: '2026-12-20T00:00:00Z', ctx, question: 'q', ai: { answer: 'a', model: 'g' } }).aiLr, null);
+});

@@ -77,6 +77,8 @@
         picks: r.picks, method: r.method || '', verdict: r.verdict || '', lr: r.lr, qm: r.qm, gui: r.gui || null })),
       wuxing: res.wuxing && res.wuxing.applicable ? { score: res.wuxing.score, verdict: res.wuxing.verdict } : null,
       ai: ai ? { answer: String(ai.answer || '').slice(0, 8000), model: ai.model || '' } : null,
+      // 六壬断：同一盘另调一次 AI、只给六壬材料的解读（kt 2026-12-20）
+      aiLr: ai && ai.lr && ai.lr.answer ? { answer: String(ai.lr.answer).slice(0, 4000), model: ai.lr.model || '' } : null,
       feedback: null,
     };
   }
@@ -100,6 +102,31 @@
     if (l.happened === 'partial') return null;
     const happened = l.happened === 'yes';
     return l.want === 'hope' ? happened : !happened;
+  }
+
+  /* ---------- 两份断语的结论行（kt 2026-12-20）：奇门断、六壬断各在末行写
+   *  【X断】所问之事：会发生／不会发生／不定；在何处：…；应期：…
+   *  「所问之事」是问句里问会不会、能不能的那件事本身；对照盲标的盼怕，换成如愿与否，两边同一把尺记对错 ---------- */
+  const DUAN_TAG = { qm: '奇门断', lr: '六壬断' };
+  /** 取文中最后一条结论行：{ event: 'yes'|'no'|'?', where, when }；没有返回 null */
+  function parseDuan(text, tag) {
+    const re = new RegExp('【' + tag + '】\\s*所问之事[:：]\\s*(会发生|不会发生|不定)([^\\n]*)', 'g');
+    let m, last = null;
+    while ((m = re.exec(String(text || '')))) last = m;
+    if (!last) return null;
+    const rest = last[2] || '';
+    const pick = (k) => { const x = rest.match(new RegExp(k + '[:：]\\s*([^；;\\n]*)')); const v = x ? x[1].trim().replace(/[。.]$/, '') : ''; return v && v !== '—' && v !== '-' ? v : ''; };
+    return { event: last[1] === '会发生' ? 'yes' : last[1] === '不会发生' ? 'no' : '?', where: pick('在何处'), when: pick('应期') };
+  }
+  /** 某份断语断的是如愿还是不如愿（是非题、盼怕已标才算；「不定」不计） */
+  function duanPred(rec, side) {
+    const a = side === 'lr' ? rec.aiLr : rec.ai;
+    const p = a && a.answer ? parseDuan(a.answer, DUAN_TAG[side]) : null;
+    if (!p || p.event === '?') return null;
+    const l = labels(rec);
+    if (!l || l.type !== 'yesno' || !l.want || l.want === '?') return null;
+    const ev = p.event === 'yes';
+    return l.want === 'hope' ? ev : !ev;
   }
 
   /** AI 结论断的是如愿还是不如愿：旧版取用户勾的 aiVerdict；新版由应验程度推出（应验＝与实况同向，未应验或相反＝反向，部分不计） */
@@ -397,12 +424,20 @@
     d7.expect = +d7.expect.toFixed(2); d7.gui.expect = +d7.gui.expect.toFixed(2);
     d7.test = judgeR7(r7rows);
     const pending = done.filter((r) => needsLabel(r)).length;
+    // 两份断语（只报数，不判；各自按结论行记对错，同题对比只算两边都有结论的）
+    const duanRows = (side) => yn.map((r) => ({ pred: duanPred(r, side), truth: outcome(r) })).filter((x) => x.pred !== null && x.truth !== null);
+    const both = yn.map((r) => ({ q: duanPred(r, 'qm'), l: duanPred(r, 'lr'), t: outcome(r) })).filter((x) => x.q !== null && x.l !== null && x.t !== null);
+    const duan = { qm: score(duanRows('qm')), lr: score(duanRows('lr')),
+      undecided: yn.filter((r) => { const p = r.aiLr && parseDuan(r.aiLr.answer, '六壬断'); return p && p.event === '?'; }).length,
+      withLr: yn.filter((r) => r.aiLr).length,
+      both: { n: both.length, qm: both.filter((x) => x.q === x.t).length, lr: both.filter((x) => x.l === x.t).length,
+        agree: both.filter((x) => x.q === x.l).length, agreeRight: both.filter((x) => x.q === x.l && x.q === x.t).length } };
     const conflicts = done.filter((r) => dateConflict(r)).length;
     return { total: records.length, archived: done.length, yesno: yn.length, pos: truthPos, neg: truthNeg,
-      stage: st, ai, aiHit, unlabeled, pending, conflicts, wuxing: wx, rules, rule5: d5, rule4YingQi: d4, rule7: d7 };
+      stage: st, ai, aiHit, unlabeled, pending, conflicts, duan, wuxing: wx, rules, rule5: d5, rule4YingQi: d4, rule7: d7 };
   }
 
   return { FORMAT, VERSION, EVAL, VERDICT_LABEL, VERDICT_SCORE, makeRecord, labels, outcome, aiPred, happened,
-    R7_EVAL, judgeR7, labelPrompt, parseLabel, DIR_GONG, S8_KEYS, FILL_V, dateInText, resolveDate, timedOf, dateOf, dayZhi, dateConflict, yingQiOk, gongOf, s8Of, needsLabel,
+    R7_EVAL, judgeR7, DUAN_TAG, parseDuan, duanPred, labelPrompt, parseLabel, DIR_GONG, S8_KEYS, FILL_V, dateInText, resolveDate, timedOf, dateOf, dayZhi, dateConflict, yingQiOk, gongOf, s8Of, needsLabel,
     dedupe, score, stats };
 });

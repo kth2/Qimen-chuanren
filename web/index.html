@@ -185,7 +185,12 @@
     .q-bar { margin: 6px 0; }
     .q-bar textarea { width: 100%; box-sizing: border-box; font-size: 14px; padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; }
     #domainTag { margin-top: 2px; }
-    #aiAnswer.ai-stale { opacity: .45; }
+    #aiAnswer.ai-stale, #aiLrAnswer.ai-stale, #aiCmp.ai-stale { opacity: .45; }
+    #aiLrAnswer { white-space: pre-wrap; background: #f4f6fb; border-radius: 6px; padding: 10px; margin-top: 6px; display: none; font-size: 14px; }
+    #aiLrAnswer.md-on { white-space: normal; }
+    .cmp-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+    .cmp-table th, .cmp-table td { border: 1px solid #ddd; padding: 4px 6px; text-align: left; vertical-align: top; }
+    .cmp-table th { background: #f3f3f3; }
     .rv { margin-top: 8px; border-top: 1px dashed #ddd; padding-top: 6px; font-size: 13px; }
     .rv .ok-txt { color: #3c763d; } .rv .bad-txt { color: #a94442; } .rv .mid-txt { color: #8a6d3b; }
     .fb .lab { margin-top: 6px; font-size: 13px; } .ai-fill { color: #8a6d3b; } .fill-box { padding: 6px 8px; border: 1px dashed #c9a55a; border-radius: 6px; } .fb .lab-edit { display: inline; } .fb .lab-edit select { font-size: 12px; }
@@ -310,7 +315,7 @@
   <div id="xindePanel"></div>
 
   <div class="panel" id="aiPanel">
-    <h3>AI 解读 <span class="exp-badge">奇门为主·穿壬旁证</span>　<span class="muted" id="aiProviderTag"></span></h3>
+    <h3>AI 解读 <span class="exp-badge">奇门断（穿壬旁证）＋六壬断</span>　<span class="muted" id="aiProviderTag"></span></h3>
     <details>
       <summary>⚙️ AI 设置（Provider / Key，仅存本机）</summary>
       <div class="ai-cfg" style="margin-top:8px;">
@@ -378,7 +383,12 @@
       <span id="aiOffChartText"></span>
       <button class="btn" id="aiRetryBtn" style="padding:2px 8px;font-size:12px;margin-left:6px;">照盘再问一次</button>
     </div>
+    <div id="aiCmp" style="display:none;margin-top:10px;"></div>
     <div id="aiAnswer"></div>
+    <div id="aiLrWrap" style="margin-top:12px;">
+      <h4 style="margin:6px 0 0;font-size:14px;">六壬断 <span class="exp-badge">只看六壬·另一份</span>　<span class="muted" id="aiLrStatus"></span></h4>
+      <div id="aiLrAnswer"></div>
+    </div>
     <div style="margin-top:8px;">
       <button class="btn" id="caseSaveBtn">📝 存为案例（日后回填结果，记准确率）</button>
       <span class="muted" id="caseSaveTag"></span>

@@ -301,10 +301,56 @@
     // 证据包已含旺衰四害、应期、问句方向，有它就不再另拼，免得同一内容进两次
     const qimenBlocks = ev.evBlock ? ev.evBlock : frLine + ws + yq + wx;
     const user = prompt.user + gg + qimenBlocks + '\n' + chuanRenBlock(pan, res, nianMing) +
-      `\n\n【再次提醒】占问：${q}。奇门为主，穿壬只作旁证；结尾单列「穿壬旁证」。`;
+      `\n\n【再次提醒】占问：${q}。奇门为主，穿壬只作旁证；结尾单列「穿壬旁证」。` + QM_DUAN_TAIL;
     const sysEv = ev.evBlock ? ev.sysExtra + EVIDENCE_NOTE : '';
     return { system: prompt.system + '\n' + DISCIPLINE + sysEv, user, category: (prompt.context && prompt.context.category) || engineCategory, framing: fr,
       evidence: ev.runOut && ev.runOut.evidence ? ev.runOut : null };
+  }
+
+  /* ---------- 六壬断的显示 ---------- */
+  let _lr = null;   // { ctx, question, answer, model }
+  function paintLr(text, done) {
+    const box = $('aiLrAnswer');
+    if (!box) return;
+    box.style.display = text ? 'block' : 'none';
+    if (done && MD && MD.render && MD.looksMarkdown(text)) { box.classList.add('md-on'); box.innerHTML = MD.render(text); }
+    else { box.classList.remove('md-on'); box.textContent = text; }
+  }
+  async function runLiuren(ctx, q) {
+    const st = $('aiLrStatus');
+    const i = LLM.info(), hd = `【六壬断　模型：${i.provider}/${i.model}　只看六壬·实验】\n\n`;
+    try {
+      const m = buildLiurenMessages(ctx, q);
+      window._aiLrMessages = m;
+      if (st) st.textContent = '六壬断生成中…';
+      paintLr(hd, false);
+      const ans = await LLM.chat(m.system, m.user, (full) => paintLr(hd + (full || ''), false), (msg) => { if (st) st.textContent = msg; });
+      const u = (LLM.lastUsed && LLM.lastUsed()) || i;
+      _lr = { ctx, question: q, answer: ans || '', model: `${u.provider}/${u.model}` };
+      paintLr(hd + (ans || '（无内容）'), true);
+      if (st) st.textContent = '';
+      return _lr;
+    } catch (e) {
+      if (st) st.textContent = '六壬断失败：' + e.message + '（奇门断不受影响）';
+      return null;
+    }
+  }
+  /** 两份结论对照（照两份末行的结论行；任一份没写就略去） */
+  function paintCmp(qmText, lrText) {
+    const box = $('aiCmp');
+    if (!box) return;
+    const CB = window.ChuanRenCasebook;
+    const a = window._lastAI;
+    const qt = qmText != null ? qmText : a && a.answer, lt = lrText != null ? lrText : a && a.lr && a.lr.answer;
+    const q = CB && qt ? CB.parseDuan(qt, '奇门断') : null, l = CB && lt ? CB.parseDuan(lt, '六壬断') : null;
+    if (!q && !l) { box.style.display = 'none'; return; }
+    const EV = { yes: '会发生', no: '不会发生', '?': '不定' };
+    const cell = (x, k) => (!x ? '<span class="muted">未写</span>' : esc(k === 'event' ? EV[x.event] : x[k] || '—'));
+    const same = (k) => (q && l ? (k === 'event' ? q.event === l.event && q.event !== '?' : q[k] && l[k] && q[k] === l[k]) : false);
+    const row = (t, k) => `<tr><td>${t}</td><td>${cell(q, k)}</td><td>${cell(l, k)}</td><td>${q && l ? (same(k) ? '同' : k === 'event' ? '<b>异</b>' : '各说') : ''}</td></tr>`;
+    box.innerHTML = `<table class="cmp-table"><thead><tr><th></th><th>奇门断</th><th>六壬断</th><th></th></tr></thead><tbody>${row('所问之事', 'event')}${row('在何处', 'where')}${row('应期', 'when')}</tbody></table>
+      <div class="muted" style="font-size:12px;">两份各自断，不合成一个答案；由你取舍。准确率页按这两行分开记对错。</div>`;
+    box.style.display = 'block';
   }
 
   async function runAI(retry) {
@@ -315,12 +361,16 @@
     const btn = $('aiBtn'); btn.disabled = true;
     $('aiAnswerBar').style.display = 'none';
     $('aiOffChart').style.display = 'none';
-    $('aiStatus').textContent = 'AI 解读中…（边生成边显示）';
+    if ($('aiCmp')) $('aiCmp').style.display = 'none';
+    $('aiStatus').textContent = 'AI 解读中…（奇门断、六壬断同时生成，边生成边显示）';
     try {
       const m = await buildMessages(ctx, q);
       // 上一次回复离题时的重问：只在末尾加一句，要求照盘作答；盘面、规则、纪律一字不动
       if (retry === true) m.user += '\n\n【重问】上一次的回复没有引用盘面。用户明知这是传统术数，要的是照上方盘面与规则推出的断语；请逐项引用宫位、门星神与规则票作答，不要改写成科普或心理建议。';
       window._aiMessages = m;   // 便于在控制台核对喂给模型的内容
+      // 六壬断与奇门断同时发出；重问只重跑奇门那份（同盘同问句的六壬断沿用）
+      const sameLr = _lr && _lr.ctx === ctx && _lr.question === q && _lr.answer;
+      const lrJob = retry === true && sameLr ? Promise.resolve(_lr) : runLiuren(ctx, q);
       $('aiAnswer').style.display = 'block'; _showRaw = false; stream(head(m.category));
       let streamed = false;
       const ans = await LLM.chat(m.system, m.user, (full) => { streamed = true; stream(head(m.category) + (full || '')); },
@@ -334,10 +384,73 @@
       const u = (LLM.lastUsed && LLM.lastUsed()) || LLM.info();
       window._lastAI = { ctx, question: q, answer: ans || '', model: `${u.provider}/${u.model}` };   // 供「存为案例」取用，只认同一张盘、同一问句
       $('aiAnswer').classList.remove('ai-stale');
+      const lr = await lrJob;
+      if (lr && lr.answer && window._lastAI && window._lastAI.ctx === ctx && window._lastAI.question === q) window._lastAI.lr = { answer: lr.answer, model: lr.model };
+      paintCmp();
     } catch (e) {
       $('aiStatus').textContent = '失败：' + e.message;
       console.error(e);
     } finally { btn.disabled = false; }
+  }
+
+  /* ---------- 两份断语（kt 2026-12-20）：奇门断照旧，另调一次 AI 出「六壬断」，只给六壬材料 ----------
+   * 省用量：六壬断不带奇门纲要、证据包与穿壬规则，只给课传与六壬推理；作答限 400 字；与奇门断同时发出。
+   * 两份末行都写固定格式的结论行（core/casebook.js parseDuan），准确率页据此、对照盲标分开记对错。 */
+  const DUAN_LINE = '所问之事：会发生／不会发生／不定；在何处：…（无则写—）；应期：…（无则写—）';
+  const QM_DUAN_TAIL = '\n结尾最后一行固定格式（供与六壬断对照、记账，照写不加字）：【奇门断】' + DUAN_LINE
+    + '。「所问之事」是问句里问会不会、能不能的那件事本身（如问「会被拘留吗」，所问之事＝被拘留），不是吉凶；与上文的唯一答案一致。';
+  const ZHI_DIR = { 子: '北', 丑: '东北', 寅: '东北', 卯: '东', 辰: '东南', 巳: '东南', 午: '南', 未: '西南', 申: '西南', 酉: '西', 戌: '西北', 亥: '西北' };
+  const LR_SYSTEM = [
+    '你是大六壬断事者。这是「奇门穿壬」里独立于奇门的一份六壬断：你看不到奇门盘，也不要提奇门。',
+    '依据只限下方所给：课传事实（天地盘、天将、遁干、旬空、四课三传）、「六壬推理」各条与三传象义。出处照注：〔探原 N〕为袁树珊《大六壬探原》书页，是六壬基准；'
+      + '〔伍书 N〕为伍剑虹《大六壬精义讲解》书页，只作参照；标〔本 app 取法〕或【待核】的不是书中原话，引用时照标。',
+    '不得引用毕法赋、心镜、指掌等未给出的书或口诀；不得只凭天将吉凶下断（《探原》书页 82：乘神生干则凶将亦吉，乘神克干则吉将亦凶）。',
+    '作答要求：',
+    '1. 用神：依「占类专项」与类神，说明取哪一支、在课传何处、临何地盘。',
+    '2. 成败：以日干为我、日支为彼，合三传发端、移易、归计，断所问之事会不会发生。「所问之事」是问句里问会不会、能不能的那件事本身（如问「会被拘留吗」，所问之事＝被拘留），不是吉凶。依据不足就断「不定」，不得硬断。',
+    '3. 情状与所在：问到人、事、物的情状或所在才答，依用神或初传所临地盘支的方位（子北、丑寅东北、卯东、辰巳东南、午南、未申西南、酉西、戌亥西北）与所给象义；给不出就写「六壬此处无据」。',
+    '4. 应期：问到时间才答，只就「应期（参照）」一段所列取一至两支；没有就写「—」。',
+    '5. 白话，400 字以内，不用表格；分「用神」「成败」「情状」「应期」四小段，不适用的略去。',
+    '6. 最后一行固定格式，照写不加字：【六壬断】' + DUAN_LINE,
+  ].join('\n');
+
+  /** 六壬断的材料：只有六壬（不给奇门宫、门星神，也不给穿壬规则票） */
+  function liurenFacts(pan, res, nianMing) {
+    const ln = TDP.build({ riGan: pan.siZhu.day[0], yueJiang: res.yueJiang.yueJiang, shiZhi: pan.siZhu.time[1] });
+    const dun = TDP.dunGan(pan.siZhu.day);
+    const L = res.liuren, yj = res.yueJiang, sz = pan.siZhu, XY = window.LiurenXiangYi;
+    const out = [`【四柱】${sz.year}年 ${sz.month}月 ${sz.day}日 ${sz.time}时` + (nianMing ? `　【年命】${nianMing}` : '') + (res.xingNian ? `　【行年】${res.xingNian}` : '')];
+    out.push(`【六壬】月将${yj.yueJiang}（${yj.zhongQi || ''}后），占时${sz.time[1]}，${L.zhouYe}贵${L.guiRen}加地盘${L.guiRenOverDi}，${L.shun ? '顺' : '逆'}行；日旬空：${L.xunKong.join('')}。`);
+    out.push('十二地盘所加（地盘支·方位：天盘支·天将·遁干）：' + [...TDP.ZHI].map((di) => { const t = ln.tianOver(di); return `${di}${ZHI_DIR[di]}：${t}·${ln.jiangOf(t)}·${dun[t] || '空'}`; }).join('；'));
+    const sc = res.sanChuan;
+    if (!sc) { out.push('（本课三传未能取出）'); return out.join('\n'); }
+    out.push('四课：' + sc.ke.map((k) => `第${'一二三四'[k.n - 1]}课 ${k.xia}上${k.shang}·${ln.jiangOf(k.shang)}`).join('；') + '。');
+    out.push(`三传（${sc.name}${sc.keTi && sc.keTi !== sc.name ? '，《探原》课名' + sc.keTi : ''}；${sc.why}）：` + sc.chuan.map((z, i) =>
+      `${'初中末'[i]}传 ${z}·${ln.jiangOf(z)}·${dun[z] || '旬空无遁干'}${L.xunKong.includes(z) ? '（旬空）' : ''}，临地盘${ln.diUnder(z)}（${ZHI_DIR[ln.diUnder(z)]}）`).join('；') + '。');
+    if (sc.flags.length) out.push('三传取法提示：' + sc.flags.join('；'));
+    if (XY) {
+      try {
+        out.push('三传象义（伍剑虹书页 84–85 转述，参照；天将×六亲，以日干为我）：' + sc.chuan.map((z, i) => {
+          const r = XY.read(ln.jiangOf(z), z, sz.day[0]);
+          return `${'初中末'[i]}传${z}·${ln.jiangOf(z)}·${r.liuQin}：${r.text}`;
+        }).join('；'));
+      } catch (e) { /* 象义缺一项不挡 */ }
+    }
+    if (TL) {
+      try {
+        const tl = TL.analyze({ sc, riZhu: sz.day, yueZhi: String(sz.month || '')[1], taiSui: String(sz.year || '')[1], xunKong: L.xunKong, nianMing, xingNian: res.xingNian || '', domain: res.domain || '' });
+        // 六壬断不给奇门：推理各条里「临地盘X（奇门N宫）」的宫数去掉
+        out.push(...TL.toPromptLines(tl).map((x) => x.replace('只作旁证，不投票', '本份断语的主要依据').replace(/（奇门\d宫）/g, '')));
+      } catch (e) { /* 推理段出错不挡，其余照给 */ }
+    }
+    return out.join('\n');
+  }
+  /** 供测试：六壬断要发给模型的 system 与 user */
+  function buildLiurenMessages(ctx, q) {
+    const { pan, res, nianMing } = ctx;
+    const user = `【占问】${q}\n【占类】${ctx.ui || res.domain || '综合'}\n` + liurenFacts(pan, res, nianMing)
+      + `\n\n【再次提醒】只依上方六壬材料断，400 字以内；末行照格式写【六壬断】。占问：${q}`;
+    return { system: LR_SYSTEM, user };
   }
 
   /* ---------- 六壬推理：逐条「问」 ---------- */
@@ -390,6 +503,7 @@
       _raw = ''; $('aiAnswer').style.display = 'none';
       window._lastAI = null;
       $('aiStatus').textContent = '这一例存档时没有 AI 解读；可按「AI 解读此盘」重新解读。';
+      _lr = null; paintLr('', true); if ($('aiCmp')) $('aiCmp').style.display = 'none';
       return;
     }
     _raw = `【案例存档的 AI 解读　模型：${a.model || '未记'}　录入于 ${String(rec.createdAt || '').slice(0, 10)}】\n\n` + a.answer;
@@ -399,7 +513,14 @@
     paint();
     $('aiStatus').textContent = '这是存档时的 AI 解读（当时的规则与提示词）；要按现在的规则重新解读，按「AI 解读此盘」。';
     window._lastAI = { ctx: window._chuanrenCtx, question: String(rec.question || '').trim(), answer: a.answer, model: a.model || '', fromCase: rec.id };
+    const lr = rec.aiLr;
+    if (lr && lr.answer) {
+      window._lastAI.lr = { answer: lr.answer, model: lr.model || '' };
+      _lr = { ctx: window._chuanrenCtx, question: window._lastAI.question, answer: lr.answer, model: lr.model || '' };
+      paintLr(`【案例存档的六壬断　模型：${lr.model || '未记'}】\n\n` + lr.answer, true);
+    } else { _lr = null; paintLr('', true); if ($('aiLrStatus')) $('aiLrStatus').textContent = '这一例存档时还没有六壬断。'; }
+    paintCmp();
   }
 
-  window.ChuanRenAI = { buildMessages, DISCIPLINE, explainLine, TUTOR, showSaved };
+  window.ChuanRenAI = { buildMessages, buildLiurenMessages, LR_SYSTEM, DISCIPLINE, explainLine, TUTOR, showSaved };
 })();

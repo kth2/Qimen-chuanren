@@ -53,6 +53,7 @@ core/rules.js              规则 1–10，入口 evaluate()
 docs/SPEC-v2.md            v2 规格（规则 7–10）
 knowledge/liuren-candidates.json  《实占百例》萃取的候选规则（不参与求值）
 docs/SHADOW-liuren-v1.md          六壬判法影子追踪 v1（干上神生克日干、初传落旬空；只记账不投票）
+docs/DUAN-qimen-liuren.md         两份断语：奇门断照旧，另调一次 AI 出只看六壬的「六壬断」；并排对照、分开记账（kt 2026-12-20）
 docs/SHADOW-liuren-v2.md          影子追踪 v2（天干融合、迟速融合、成期散期、发用逢墓；只记账不投票）
 docs/SHADOW-v3.md                 影子追踪 v3（失物空亡伏吟、健康芮虎凶格；只记账不投票）
 core/evalStatus.js                第一次评估（2026-12-01）各规则判定；判停止的不进 AI

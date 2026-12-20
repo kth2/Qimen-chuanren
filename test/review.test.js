@@ -129,3 +129,23 @@ test('复盘对错：应期空着用 AI 从实况代填的日支并注明', () =
   assert.equal(by.r7.result, '对');
   assert.match(by.r7.why, /AI 从实况代填/);
 });
+
+test('复盘带六壬断：提示里附六壬断；断错原句可出自六壬断（标 liuren）；closer 只在有六壬断时收', () => {
+  const r = rec();
+  r.aiLr = { answer: '## 情状\n初传酉乘贵人，物在金属小盒。\n【六壬断】所问之事：会发生；在何处：西方金属小盒；应期：—', model: 'x' };
+  const list = RV.items(r, { lr: LR });
+  const pr = RV.prompt(r, list);
+  assert.match(pr.user, /【当时的六壬断（另一份 AI 解读，只看六壬材料）】/);
+  assert.match(pr.user, /closer/);
+  const out = JSON.stringify({ verdict: 'derivable', correction: '照六壬初传断', misreads: [
+    { claim: '初传酉乘贵人，物在金属小盒。', basedOn: '', actual: '对', why: '' }, { claim: '此财可得，生门旺相。', basedOn: '', actual: '亏了', why: '' }],
+    misweighted: [], lesson: '', observations: [], closer: 'liuren' });
+  const p = RV.parse(out, r, list);
+  assert.equal(p.misreads.length, 2);
+  assert.equal(p.misreads[0].side, 'liuren');
+  assert.equal(p.misreads[1].side, undefined);
+  assert.equal(p.closer, 'liuren');
+  const r0 = rec();
+  assert.doesNotMatch(RV.prompt(r0, RV.items(r0, { lr: LR })).user, /closer|六壬断/);
+  assert.equal(RV.parse(out, r0, RV.items(r0, { lr: LR })).closer, '');   // 没有六壬断不收 closer
+});

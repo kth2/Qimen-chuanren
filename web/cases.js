@@ -290,7 +290,7 @@
       const stale = rv.basedOnActual != null && String(rv.basedOnActual).trim() !== String(f.note || '').trim();
       body = `<div class="rv-box ${rv.verdict === 'not_derivable' ? 'rv-no' : ''}">
         ${stale ? '<div class="rv-warn">⚠ 这份复盘依据的是改动前的实况，可再按一次「AI 复盘」。</div>' : ''}
-        ${(rv.misreads || []).length ? `<div><b>断错分析</b>${rv.misreads.map((m) => `<div class="rv-item">· 断言：「${esc(m.claim)}」<br>　实际：${esc(m.actual || '—')}${m.why ? `<br>　读偏在：${esc(m.why)}` : ''}${m.basedOn ? `<br>　<span class="muted">依据：${esc(RV.category(m.basedOn))}（${esc(m.basedOn)}）</span>` : ''}</div>`).join('')}</div>` : ''}
+        ${(rv.misreads || []).length ? `<div><b>断错分析</b>${rv.closer ? `<div class="muted">两份断语：<b>${esc(RV.CLOSER_LABEL[rv.closer] || rv.closer)}</b></div>` : ''}${rv.misreads.map((m) => `<div class="rv-item">· ${m.side === 'liuren' ? '<span class="muted">〔六壬断〕</span>' : ''}断言：「${esc(m.claim)}」<br>　实际：${esc(m.actual || '—')}${m.why ? `<br>　读偏在：${esc(m.why)}` : ''}${m.basedOn ? `<br>　<span class="muted">依据：${esc(RV.category(m.basedOn))}（${esc(m.basedOn)}）</span>` : ''}</div>`).join('')}</div>` : ''}
         <div style="margin-top:4px;"><b>当时该怎么断</b> <span class="muted">（${esc(VERDICT_LABEL[rv.verdict] || rv.verdict)}）</span>
           <div class="rv-item" style="white-space:pre-wrap;">${rv.verdict === 'not_derivable' ? esc(rv.whyNotDerivable || '') + '<br><span class="muted">—— 这是允许且重要的答案：强行圆说比承认断不出更有害。</span>' : esc(rv.correction || '')}</div></div>
         ${(rv.misweighted || []).length ? `<div style="margin-top:4px;"><b>偏差所在</b>${rv.misweighted.map((m) => `<div class="rv-item">· ${esc(RV.category(m.itemId))}（${esc(m.itemId)}）${esc(HOW_LABEL[m.how] || m.how)}——${esc(m.why)}</div>`).join('')}</div>` : ''}
@@ -362,6 +362,7 @@
       <div class="muted" style="margin:4px 0;">四柱 ${esc(Object.values(c.chart.siZhu || {}).join(' '))}　${esc(c.chart.juShu || '')}　规则票 ${voteLine(c)}　五行v1 ${c.wuxing ? esc(c.wuxing.verdict) : '—'}</div>
       <button type="button" class="btn case-load" data-load="${esc(c.id)}" title="照当时的起盘时间重排这一盘，并显示存档的 AI 解读">📂 载入盘局${c.ai ? '与 AI 解读' : ''}</button>
       ${c.ai ? `<details><summary class="muted">AI 解读（${esc(c.ai.model)}）</summary><div class="case-ai">${esc(c.ai.answer)}</div></details>` : ''}
+      ${c.aiLr ? `<details><summary class="muted">六壬断（${esc(c.aiLr.model)}）</summary><div class="case-ai">${esc(c.aiLr.answer)}</div></details>` : ''}
       ${feedbackForm(c)}</details>`;
   }
 
@@ -480,6 +481,11 @@
     if (s.conflicts) h += `<p class="fill-box">有 ${s.conflicts} 条手填的实际应期与实况里写的日期不同（多半是把回填那天当成了应期）。在「已归档」里找标 ⚠ 的几条核一下。</p>`;
     h += `<div class="tbl-wrap"><table class="rule-table acc-table"><thead><tr><th>判断</th><th>题数</th><th>平衡准确率</th><th>准确率</th><th>同题对比<br><span class="muted" style="font-weight:normal;">规则对／AI 对</span></th><th>判定</th></tr></thead><tbody>`;
     h += `<tr><td>AI 结论（奇门为主，基准；方向由应验程度推出）</td><td>${s.ai.n}</td><td>${pct(s.ai.balanced)}</td><td>${pct(s.ai.acc)}</td><td class="muted">—</td><td class="muted">—</td></tr>`;
+    if (s.duan) {
+      const d = s.duan;
+      h += `<tr><td>奇门断（结论行，2026-12-20 起）</td><td>${d.qm.n}</td><td>${pct(d.qm.balanced)}</td><td>${pct(d.qm.acc)}</td><td>${d.both.n ? `${d.both.qm}／<span class="muted">六壬</span> ${d.both.lr}<span class="muted">（${d.both.n} 题）</span>` : '—'}</td><td class="muted">只报数</td></tr>`;
+      h += `<tr><td>六壬断（另一份，只看六壬）</td><td>${d.lr.n}</td><td>${pct(d.lr.balanced)}</td><td>${pct(d.lr.acc)}</td><td>${d.both.n ? `<span class="muted">两份同断 ${d.both.agree} 题，同断而对 ${d.both.agreeRight}</span>` : '—'}</td><td class="muted">只报数</td></tr>`;
+    }
     h += `<tr><td>五行推理 v1</td><td>${s.wuxing.n}</td><td>${pct(s.wuxing.balanced)}</td><td>${pct(s.wuxing.acc)}</td><td class="muted">—</td><td class="muted">参照</td></tr>`;
     for (const k of [1, 2, 3, 4, 6, 8, 9, 10]) {
       const r = s.rules[k];
@@ -497,7 +503,8 @@
     h += shadow3Html();
     h += `<p class="muted">同题对比：规则出了票、又有 AI 结论的同一批题上，规则与 AI 各判对几题（规则 8 对「发生」）。只作参照，不进判定。<br>
       口径照冻结规格：平衡准确率＝如愿题判对率与不如愿题判对率的平均，瞎猜为 50%；弃权不计。
-      判定只在到达评估点时给出：比 AI 结论高 5 个百分点以上且本身 ≥55% 为通过；低于 AI 结论为停止；其余第一次评估继续、第二次停止。</p>`;
+      判定只在到达评估点时给出：比 AI 结论高 5 个百分点以上且本身 ≥55% 为通过；低于 AI 结论为停止；其余第一次评估继续、第二次停止。<br>
+      奇门断、六壬断：照两份解读末行的结论行（会发生／不会发生），对照盲标的盼怕换成如愿与否记对错；「不定」不计${s.duan && s.duan.undecided ? `（六壬断「不定」${s.duan.undecided} 题）` : ''}。两行同一把尺，同题对比只算两份都有结论的题。不是规则，不设判定，只报数。</p>`;
     return h;
   }
 

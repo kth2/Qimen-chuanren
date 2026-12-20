@@ -515,7 +515,8 @@
       items.push(T(`迟速：${su.length ? su.join('、') + '，主事速' : ''}${su.length && chi.length ? '；' : ''}${chi.length ? chi.join('、') + '，主事迟' : ''}。`, 87));
       const ZH = { 亥: '丑', 子: '丑', 寅: '辰', 卯: '辰', 巳: '未', 午: '未', 申: '戌', 酉: '戌', 戌: '丑', 丑: '辰', 辰: '未', 未: '戌' };
       items.push(T(`中黄歌：发用${f}，看天盘${ZH[f]}所临地盘${ln.diUnder(ZH[f])}为应期。`, 88));
-      items.push(OWN('应期诸法只作参照；AI 解读的最终应期照纪律第 12 条，六壬一路只用规则 7 所列之支。'));
+      // 规则 7 于 2026-12-10 评估判停止（core/evalStatus.js），奇门断的应期只走奇门一路；六壬断另依本段取支
+      items.push(OWN('应期诸法只作参照；奇门断的应期照奇门一路，六壬断只就本段所列取支。'));
       steps.push({ key: 'yingqi', title: '应期（参照）', items });
     }
 
