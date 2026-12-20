@@ -327,7 +327,8 @@
       const ans = await LLM.chat(m.system, m.user, (full) => paintLr(hd + (full || ''), false), (msg) => { if (st) st.textContent = msg; });
       const u = (LLM.lastUsed && LLM.lastUsed()) || i;
       _lr = { ctx, question: q, answer: ans || '', model: `${u.provider}/${u.model}` };
-      paintLr(hd + (ans || '（无内容）'), true);
+      const hd2 = `【六壬断　模型：${u.provider}/${u.model}${u.fellBack ? `（备用接管；主选 ${i.provider}/${i.model}）` : ''}　只看六壬·实验】\n\n`;
+      paintLr(hd2 + (ans || '（无内容）'), true);
       if (st) st.textContent = '';
       return _lr;
     } catch (e) {
@@ -346,7 +347,11 @@
     if (!q && !l) { box.style.display = 'none'; return; }
     const EV = { yes: '会发生', no: '不会发生', '?': '不定' };
     const cell = (x, k) => (!x ? '<span class="muted">未写</span>' : esc(k === 'event' ? EV[x.event] : x[k] || '—'));
-    const same = (k) => (q && l ? (k === 'event' ? q.event === l.event && q.event !== '?' : q[k] && l[k] && q[k] === l[k]) : false);
+    // 在何处：选项编号或去掉标点后的文字一边包含另一边，算同
+    const opt = (x) => { const m = String(x || '').match(/[①②③④⑤⑥⑦⑧⑨⑩]|^[A-Ha-h](?=[.、．\s]|$)/); return m ? m[0].toUpperCase() : ''; };
+    const bare = (x) => String(x || '').replace(/[①②③④⑤⑥⑦⑧⑨⑩（）()【】\s、，。.]/g, '');
+    const sameWhere = (a1, b1) => (opt(a1) && opt(a1) === opt(b1)) || (bare(a1) && bare(b1) && (bare(a1).includes(bare(b1)) || bare(b1).includes(bare(a1))));
+    const same = (k) => (q && l ? (k === 'event' ? q.event === l.event && q.event !== '?' : k === 'where' ? !!(q[k] && l[k] && sameWhere(q[k], l[k])) : q[k] && l[k] && q[k] === l[k]) : false);
     const row = (t, k) => `<tr><td>${t}</td><td>${cell(q, k)}</td><td>${cell(l, k)}</td><td>${q && l ? (same(k) ? '同' : k === 'event' ? '<b>异</b>' : '各说') : ''}</td></tr>`;
     box.innerHTML = `<table class="cmp-table"><thead><tr><th></th><th>奇门断</th><th>六壬断</th><th></th></tr></thead><tbody>${row('所问之事', 'event')}${row('在何处', 'where')}${row('应期', 'when')}</tbody></table>
       <div class="muted" style="font-size:12px;">两份各自断，不合成一个答案；由你取舍。准确率页按这两行分开记对错。</div>`;
@@ -406,12 +411,13 @@
       + '〔伍书 N〕为伍剑虹《大六壬精义讲解》书页，只作参照；标〔本 app 取法〕或【待核】的不是书中原话，引用时照标。',
     '不得引用毕法赋、心镜、指掌等未给出的书或口诀；不得只凭天将吉凶下断（《探原》书页 82：乘神生干则凶将亦吉，乘神克干则吉将亦凶）。',
     '作答要求：',
-    '1. 用神：依「占类专项」与类神，说明取哪一支、在课传何处、临何地盘。',
-    '2. 成败：以日干为我、日支为彼，合三传发端、移易、归计，断所问之事会不会发生。「所问之事」是问句里问会不会、能不能的那件事本身（如问「会被拘留吗」，所问之事＝被拘留），不是吉凶。依据不足就断「不定」，不得硬断。',
-    '3. 情状与所在：问到人、事、物的情状或所在才答，依用神或初传所临地盘支的方位（子北、丑寅东北、卯东、辰巳东南、午南、未申西南、酉西、戌亥西北）与所给象义；给不出就写「六壬此处无据」。',
-    '4. 应期：问到时间才答，只就「应期（参照）」一段所列取一至两支；没有就写「—」。',
-    '5. 白话，400 字以内，不用表格；分「用神」「成败」「情状」「应期」四小段，不适用的略去。',
-    '6. 最后一行固定格式，照写不加字：【六壬断】' + DUAN_LINE,
+    '1. 照问句逐问作答：问句分了几问（一、二、三或①②③），就照它的次序与编号逐问回答，每问先给答案、再给六壬依据；问句没分问，就答所问之事成不成。不另起「用神」「成败」之类的段落。',
+    '2. 带选项的问，必须从所给选项里选一个，写出编号与原文（如「③卧室」），并说明是哪一条六壬之象对上了它；材料里找不到能对上的象，就写「六壬此处无据，不选」，不得凭常识硬选。',
+    '3. 成不成、会不会、能不能：以日干为我、日支为彼，合三传发端、移易、归计与占类专项来断。「所问之事」是问句里问会不会、能不能的那件事本身（如问「会被拘留吗」，所问之事＝被拘留），不是吉凶。依据不足才断「不定」。',
+    '4. 在哪里、什么样：先用「占类专项」里的论方所、论住居（屋内何处）、论高低、论远近、论新旧（《探原》书页 85–87），再参发用所临地盘支的方位（子北、丑寅东北、卯东、辰巳东南、午南、未申西南、酉西、戌亥西北）与三传象义。',
+    '5. 何时：只就「应期（参照）」一段所列取一至两支，并照【起盘后各日支】换成日期（如「辰日，12-08」）；该段没有可取的就写「—」。',
+    '6. 白话，500 字以内，不用表格。',
+    '7. 最后一行固定格式，照写不加字：【六壬断】' + DUAN_LINE + '。「在何处」有选项时写所选编号与原文。',
   ].join('\n');
 
   /** 六壬断的材料：只有六壬（不给奇门宫、门星神，也不给穿壬规则票） */
@@ -440,16 +446,28 @@
       try {
         const tl = TL.analyze({ sc, riZhu: sz.day, yueZhi: String(sz.month || '')[1], taiSui: String(sz.year || '')[1], xunKong: L.xunKong, nianMing, xingNian: res.xingNian || '', domain: res.domain || '' });
         // 六壬断不给奇门：推理各条里「临地盘X（奇门N宫）」的宫数去掉
-        out.push(...TL.toPromptLines(tl).map((x) => x.replace('只作旁证，不投票', '本份断语的主要依据').replace(/（奇门\d宫）/g, '')));
+        out.push(...TL.toPromptLines(tl).map((x) => x.replace('只作旁证，不投票', '本份断语的主要依据').replace(/（奇门\d宫）/g, '').replace(/[；，]?类神另见规则 ?\d+[。；]?/g, '。').replace(/。。/g, '。')));
       } catch (e) { /* 推理段出错不挡，其余照给 */ }
     }
     return out.join('\n');
   }
+  /** 起盘后十二天各是什么日支（含起盘当日），供六壬断把应期之支换成日期。以起盘那天正午的日柱起算 */
+  function dayTable(ctx) {
+    const d0 = String(ctx.dateStr || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d0)) return '';
+    let z0;
+    try { z0 = QM.qimen.calculate(new Date(d0 + 'T12:00'), { type: '四柱', method: '时家', purpose: '综合', location: '默认位置' }).siZhu.day[1]; } catch (e) { return ''; }
+    const ZS = '子丑寅卯辰巳午未申酉戌亥', i0 = ZS.indexOf(z0), t0 = Date.parse(d0 + 'T00:00:00Z');
+    if (i0 < 0 || isNaN(t0)) return '';
+    const cells = [];
+    for (let k = 0; k < 12; k++) cells.push(`${ZS[(i0 + k) % 12]} ${new Date(t0 + k * 864e5).toISOString().slice(5, 10)}${k === 0 ? '（当日）' : ''}`);
+    return '\n【起盘后各日支】' + cells.join('，');
+  }
   /** 供测试：六壬断要发给模型的 system 与 user */
   function buildLiurenMessages(ctx, q) {
     const { pan, res, nianMing } = ctx;
-    const user = `【占问】${q}\n【占类】${ctx.ui || res.domain || '综合'}\n` + liurenFacts(pan, res, nianMing)
-      + `\n\n【再次提醒】只依上方六壬材料断，400 字以内；末行照格式写【六壬断】。占问：${q}`;
+    const user = `【占问】${q}\n【占类】${ctx.ui || res.domain || '综合'}\n` + liurenFacts(pan, res, nianMing) + dayTable(ctx)
+      + `\n\n【再次提醒】照问句逐问作答，带选项的必选其一或写「六壬此处无据，不选」；500 字以内；末行照格式写【六壬断】。占问：${q}`;
     return { system: LR_SYSTEM, user };
   }
 

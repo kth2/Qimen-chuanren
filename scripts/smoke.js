@@ -223,7 +223,9 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     assert(w._calls.length === 2 && qmCall && lrCall, '应同时发出奇门断、六壬断两份：' + w._calls.length + ' ' + d.getElementById('aiLrStatus').textContent);
     assert(/结尾最后一行固定格式[^\n]*【奇门断】所问之事/.test(qmCall.u), '奇门断缺结论行要求');
     assert(/四课：/.test(lrCall.u) && /三传/.test(lrCall.u) && /六壬推理/.test(lrCall.u) && /本份断语的主要依据/.test(lrCall.u), '六壬断缺课传或推理');
-    assert(!/纲要|值符|值使|休门|生门|伤门|杜门|死门|惊门|天蓬|天芮|天冲|天辅|天英|天心|天任|[坎坤震巽乾兑艮离][一二三四六七八九]宫|奇门\d宫|规则\d|穿壬·六壬层/.test(lrCall.u + lrCall.s.replace('独立于奇门', '').replace('不要提奇门', '').replace('看不到奇门盘', '')), '六壬断混进了奇门或规则材料：' + ((lrCall.u + lrCall.s.replace('独立于奇门', '').replace('不要提奇门', '').replace('看不到奇门盘', '')).match(/.{0,40}(纲要|值符|值使|休门|生门|伤门|杜门|死门|惊门|天蓬|天芮|天冲|天辅|天英|天心|天任|[坎坤震巽乾兑艮离][一二三四六七八九]宫|奇门\d宫|规则\d|穿壬·六壬层).{0,40}/) || [''])[0]);
+    assert(/照问句逐问作答/.test(lrCall.s) && /必须从所给选项里选一个/.test(lrCall.s) && /论住居/.test(lrCall.s), '六壬断缺逐问作答、选项或论住居的要求');
+    assert(/【起盘后各日支】\S{1,2} \d{2}-\d{2}（当日）/.test(lrCall.u) && (lrCall.u.match(/【起盘后各日支】.*/)[0].split('，').length === 12), '六壬断缺起盘后各日支对照：' + (lrCall.u.match(/【起盘后各日支】.*/) || [''])[0]);
+    assert(!/纲要|值符|值使|休门|生门|伤门|杜门|死门|惊门|天蓬|天芮|天冲|天辅|天英|天心|天任|[坎坤震巽乾兑艮离][一二三四六七八九]宫|奇门\d宫|规则 ?\d|穿壬·六壬层/.test(lrCall.u + lrCall.s.replace('独立于奇门', '').replace('不要提奇门', '').replace('看不到奇门盘', '')), '六壬断混进了奇门或规则材料：' + ((lrCall.u + lrCall.s.replace('独立于奇门', '').replace('不要提奇门', '').replace('看不到奇门盘', '')).match(/.{0,40}(纲要|值符|值使|休门|生门|伤门|杜门|死门|惊门|天蓬|天芮|天冲|天辅|天英|天心|天任|[坎坤震巽乾兑艮离][一二三四六七八九]宫|奇门\d宫|规则 ?\d|穿壬·六壬层).{0,40}/) || [''])[0]);
     const ratio = (lrCall.s.length + lrCall.u.length) / (qmCall.s.length + qmCall.u.length);
     assert(ratio < 0.35, '六壬断提示词应远小于奇门断：' + ratio.toFixed(2));
     if (process.env.DUMP_LR) console.log(lrCall.s + '\n-----\n' + lrCall.u);
