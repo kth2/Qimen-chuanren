@@ -678,6 +678,7 @@
     const q = ($('aiQuestion').value || '').trim();
     const stale = last.ctx !== window._chuanrenCtx || last.question !== q;
     box.classList.toggle('ai-stale', stale);
+    for (const id of ['aiLrAnswer', 'aiCmp']) { const el = $(id); if (el) el.classList.toggle('ai-stale', stale); }
     if (stale) $('aiStatus').textContent = last.ctx !== window._chuanrenCtx
       ? '⚠ 盘已重排，下方是上一盘的解读，请重新按「AI 解读此盘」'
       : '⚠ 问句已改，下方是旧问句的解读，请重新按「AI 解读此盘」';

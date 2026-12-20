@@ -107,7 +107,7 @@ test('给 AI 的几行：与面板同一份；〔探原 N〕〔伍书 N〕〔本
   assert.equal(lines.length, 1 + r.steps.length + 2);
   assert.match(t, /发端门·初传：初传为发端门.*〔探原 61、63〕/);
   assert.match(t, /伍剑虹参照——.*〔伍书 10〕/);
-  assert.match(t, /六壬一路只用规则 7 所列之支。〔本 app 取法〕/);
+  assert.match(t, /奇门断的应期照奇门一路，六壬断只就本段所列取支。〔本 app 取法〕/);
   assert.doesNotMatch(t, /【待核】/, '年命一项已照《探原》书页 66 补全');
 });
 

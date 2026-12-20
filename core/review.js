@@ -152,6 +152,7 @@
   /** 交给模型的提示（system, user）。只做比对与反推，不重新断卦、不新造断法。 */
   function prompt(rec, list) {
     const answer = String((rec.ai && rec.ai.answer) || '').slice(0, ANSWER_CHARS);
+    const lrAnswer = String((rec.aiLr && rec.aiLr.answer) || '').slice(0, 2000);
     const rc = ruleCheck(rec);
     const system = '你是奇门穿壬占例的复盘助手。只做「当时解读」与「实况」的比对，并只用当时盘上已有的条目回推本该怎么断；'
       + '不重新断卦、不新造断法、不引入盘上没有的元素。断不出就如实说断不出。只输出 JSON。';
@@ -168,6 +169,7 @@
       '',
       '【当时的 AI 解读' + (answer.length >= ANSWER_CHARS ? '（节选前 ' + ANSWER_CHARS + ' 字）' : '') + '】',
       answer || '（未记录解读全文——断错分析留空）',
+      ...(lrAnswer ? ['', '【当时的六壬断（另一份 AI 解读，只看六壬材料）】', lrAnswer] : []),
       '',
       '【实况（用户填写）】',
       actualText(rec) || '（未填写）',
@@ -183,16 +185,20 @@
       '4. 规则的对错已算好，不要再判；一则案例不足以说明某条规则好坏，不得据此建议增删规则。',
       '5. lesson：一两句下次遇到同类盘的读法提醒，只能是上面条目的轻重取舍，不得是新断法；写不出就留空。',
       '6. observations：0–3 条实况里出现、当时解读没提到的现象，供参考，不是结论。',
+      ...(lrAnswer ? ['   有六壬断时：断错分析的 claim 也可照抄六壬断原句；closer 写两份哪份离实况近——qimen／liuren／both（都对）／neither（都偏）。'] : []),
       '7. 只输出 JSON，不要解释文字或代码块标记：',
       '{"misreads":[{"claim":"解读原句","basedOn":"条目id或空","actual":"实际如何","why":"读偏在哪"}],',
       ' "verdict":"derivable|partly_derivable|not_derivable","correction":"当时该怎么断（含依据）","whyNotDerivable":"",',
       ' "misweighted":[{"itemId":"条目id","how":"overrated|underrated|missed","why":"该怎么看"}],',
-      ' "lesson":"","observations":[]}',
+      ' "lesson":"","observations":[]' + (lrAnswer ? ',"closer":"qimen|liuren|both|neither"' : '') + '}',
     ].join('\n');
     return { system, user };
   }
 
   /** 严格校验模型输出。条目 id 必须真实存在，断错原句必须真在当时解读里；不合格的丢弃并记下原因。 */
+  /** 有六壬断时，复盘另写两份哪份离实况近 */
+  const CLOSER = ['qimen', 'liuren', 'both', 'neither'];
+  const CLOSER_LABEL = { qimen: '奇门断较近', liuren: '六壬断较近', both: '两份都对', neither: '两份都偏' };
   function parse(text, rec, list) {
     const known = new Set((list || []).map((x) => x.id));
     const fail = (error) => ({ ok: false, error, misreads: [], misweighted: [], observations: [], dropped: [] });
@@ -203,16 +209,17 @@
     try { o = JSON.parse(raw.slice(s, e + 1)); } catch (err) { return fail('JSON 解析失败'); }
     if (!VERDICTS.includes(o.verdict)) return fail('verdict 不合法：' + o.verdict);
     const dropped = [];
-    const ans = norm(rec.ai && rec.ai.answer);
+    const ans = norm(rec.ai && rec.ai.answer), ansLr = norm(rec.aiLr && rec.aiLr.answer);
     const str = (x, n) => (typeof x === 'string' ? x.trim().slice(0, n) : '');
     const misreads = [];
     for (const m of (Array.isArray(o.misreads) ? o.misreads : []).slice(0, 5)) {
       const claim = str(m && m.claim, 200);
       if (!claim) continue;
-      if (!ans || !ans.includes(norm(claim))) { dropped.push({ what: claim.slice(0, 30), why: '原句不在当时解读里（转述或编造）' }); continue; }
+      const inQm = !!ans && ans.includes(norm(claim)), inLr = !!ansLr && ansLr.includes(norm(claim));
+      if (!inQm && !inLr) { dropped.push({ what: claim.slice(0, 30), why: '原句不在当时解读里（转述或编造）' }); continue; }
       let basedOn = str(m.basedOn, 20);
       if (basedOn && !known.has(basedOn)) { dropped.push({ what: basedOn, why: '引了本案不存在的条目，已清空依据' }); basedOn = ''; }
-      misreads.push({ claim, basedOn, actual: str(m.actual, 200), why: str(m.why, 300) });
+      misreads.push(Object.assign({ claim, basedOn, actual: str(m.actual, 200), why: str(m.why, 300) }, inQm ? {} : { side: 'liuren' }));
     }
     const misweighted = [];
     for (const m of (Array.isArray(o.misweighted) ? o.misweighted : []).slice(0, 6)) {
@@ -228,6 +235,7 @@
       correction: o.verdict === 'not_derivable' ? '' : str(o.correction, 1500),
       whyNotDerivable: o.verdict === 'not_derivable' ? str(o.whyNotDerivable, 500) : '',
       misreads, misweighted, lesson: str(o.lesson, 200), observations, dropped,
+      closer: ansLr && CLOSER.includes(o.closer) ? o.closer : '',
     };
   }
 
@@ -235,7 +243,7 @@
   function apply(rec, p, meta) {
     const review = Object.assign({ version: VERSION }, meta || {}, {
       verdict: p.verdict, correction: p.correction, whyNotDerivable: p.whyNotDerivable,
-      misreads: p.misreads, misweighted: p.misweighted, lesson: p.lesson, observations: p.observations,
+      misreads: p.misreads, misweighted: p.misweighted, lesson: p.lesson, observations: p.observations, closer: p.closer || '',
       ruleCheck: ruleCheck(rec),
     });
     return Object.assign({}, rec, { review, updatedAt: (meta && meta.at) || rec.updatedAt });
@@ -265,5 +273,5 @@
     return { n: done.length, verdict, misreadBy: top(by), misweighted: top(how), lessons: lessons.slice(0, 8) };
   }
 
-  return { VERSION, items, ruleCheck, actualText, prompt, parse, apply, category, summarize, voteText };
+  return { VERSION, CLOSER, CLOSER_LABEL, items, ruleCheck, actualText, prompt, parse, apply, category, summarize, voteText };
 });
