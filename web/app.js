@@ -324,6 +324,42 @@
     return html + `</div>`;
   }
 
+  /* ---------- 本盘拆解：照问句指出先看哪几处（core/chaijie.js；只摆事实，不下总吉凶） ---------- */
+  function chaiJiePanel(pan, res) {
+    const CJ = window.ChuanRenChaiJie, WJ = window.ChuanRenWenJu, YQ = window.YingQi;
+    if (!CJ) return '';
+    let r;
+    try {
+      const w = WJ ? WJ.split($('aiQuestion').value) : { parts: [] };
+      const sc = res.sanChuan, ln = sc && sc.liuren, kong = new Set(res.liuren.xunKong), riGan = pan.siZhu.day[0], fei = school === 'feipan';
+      const actors = { riGan, riZhu: pan.siZhu.day, shiGan: pan.siZhu.time[0], nianMingGan: '' };
+      let shi = '';
+      if (!fei) { const m = YS && YS.locate ? YS.locate(pan, '时干', actors) : null; shi = (m && m.gong) || (pan.siZhu.time[0] === '甲' ? pan.zhiFuGong : ''); }
+      const ask = $('inDate').value;
+      const dz = QM.qimen.calculate(new Date(ask + 'T12:00'), { type: '四柱', method: '时家', purpose: '综合', location: '默认位置' }).siZhu.day[1];
+      const chuan = sc ? sc.chuan.map((z) => { const j = ln.jiangOf(z), x = XY.read(j, z, riGan); return { zhi: z, jiang: j, liuQin: x.liuQin, text: x.text, kong: kong.has(z) }; }) : [];
+      const yp = res.yongPick || {};
+      r = CJ.build({ pan, ws: WS.analyze(pan).gongs, school: fei ? 'feipan' : 'zhuanpan', R: res.quYong.R, shi, Y: res.quYong.Y, yName: res.quYong.yName || yp.name || '',
+        parts: w.parts, fusion: !fei && YQ && YQ.fusionV1 ? YQ.fusionV1(pan, res.domain || '') : null, ask, dayZhi: dz, heTu: YQ && YQ.heTuOf, chuan });
+    } catch (e) { console.warn('[本盘拆解] 排不出：', e.message); return ''; }
+    const go = (g, t) => (g ? `<a href="#" class="tl-gong cj-goto" data-gong="${g}">${t || CJ.GN[g] + '宫'}</a>` : '');
+    let h = `<div class="panel" id="cjPanel"><h3>本盘拆解 <span class="muted" style="font-weight:normal;">先看这里：哪几处要紧，各对应哪一问</span></h3>`;
+    if (r.asks.length) {
+      h += `<div class="cj-sub">你问了 ${r.asks.length} 件事，各看盘上哪里</div><table class="cj-table"><thead><tr><th>所问</th><th>看哪里 → 本盘所见</th></tr></thead><tbody>`
+        + r.asks.map((x) => `<tr><td>${r.asks.length > 1 ? x.no + '、' : ''}${esc(x.ask.length > 60 ? '…' + x.ask.slice(-56) : x.ask || x.optText)}${x.options ? `<span class="muted">（${x.options} 个选项）</span>` : ''}</td>`
+          + `<td><span class="muted">${esc(x.where)}</span><br>${esc(x.see || '本盘未取到')} ${go(x.gong, '看这一宫')}</td></tr>`).join('') + '</tbody></table>';
+    } else h += '<p class="muted">还没填问句。填了再排盘，这里会逐问列出该看盘上哪一处。</p>';
+    h += '<div class="cj-sub">要紧的几宫</div>' + r.gongs.map((g) => `<div class="cj-g">${g.roles.map((x) => `<span class="cj-role" title="${esc(x.what)}">${esc(x.name)}</span>`).join('')}<b>${g.name}宫</b> ${g.dir}`
+      + `　${g.jiXiong ? '引擎判' + esc(g.jiXiong) + '，' : ''}力量 <span class="cj-lv lv-${g.level}">${g.level || '未算'}</span> ${go(g.gong, '详解')}`
+      + `<br><span class="muted">${g.roles.map((x) => esc(x.name + '：' + x.what)).join('；')}</span>`
+      + `<br>${g.signs.map((s) => `<b>${esc(s.k)}</b>${s.t ? '（' + esc(s.t) + '）' : ''}`).join('　')}${g.geju ? `<br>格局 <b>${esc(g.geju.name)}</b>${g.geju.jx ? '（' + g.geju.jx + '）' : ''}：${esc(g.geju.text)}` : ''}`
+      + `${g.why ? `<br><span class="muted">强弱由来：${esc(g.why)}</span>` : ''}</div>`).join('');
+    if (r.relation) h += `<div class="cj-sub">人与事的关系</div><p style="margin:0;font-size:13px;"><b>${r.relation.name}</b>（${r.relation.wx}）　${esc(r.relation.text)}。</p>`;
+    if (r.sanChuan.length) h += `<div class="cj-sub">六壬看事情怎么走</div><p style="margin:0;font-size:13px;line-height:1.7;">${r.sanChuan.map((s) => `<b>${s.step}</b>　${s.zhi}·${s.jiang}（${s.liuQin}）：${esc(s.text)}${s.kong ? '<span class="muted">　落旬空，此步虚</span>' : ''}`).join('<br>')}</p>`;
+    return h + `<p class="muted" style="margin:8px 0 0;font-size:12px;">这里只摆盘上的事实，不下总吉凶；答案看下方 AI 的两份断语。力量说的是省力还是费力、快还是慢，不等于会不会发生。
+      宫位关系、场所、门星意思据《转盘奇门·解断方法纲要》；三传象义据 ${esc(XY.SOURCE)}。</p></div>`;
+  }
+
   /* ---------- 九宫详解：奇门一行（引擎）＋ 六壬一行（本宫地盘支上的天盘支、天将、遁干，天将×六亲象义） ---------- */
   function jiuGongPanel(pan, res) {
     const ja = pan.jiuGongAnalysis || {}, sc = res.sanChuan, ln = sc.liuren;
@@ -332,13 +368,16 @@
     const r5 = res.rules.find(x => x.rule === 5), dirs = new Set(((r5 && r5.secondGongs) || []).map(String));
     const chuanAt = {}; sc.chuan.forEach((z, i) => { (chuanAt[z] = chuanAt[z] || []).push('初中末'[i] + '传'); });
     const keUp = new Set(sc.ke.map(k => k.shang));
+    const CJ = window.ChuanRenChaiJie;
+    let ws = {}; try { ws = WS.analyze(pan).gongs; } catch (e) { ws = {}; }
     let html = `<div class="panel" id="jiuGongXiangJie"><h3>九宫详解 <span class="muted" style="font-weight:normal;">点盘上任一宫可跳到这里</span></h3><div class="gong-details">`;
     for (let i = 1; i <= 9; i++) {
       const g = String(i), d = ja[i] || {};
       const roles = (g === R ? '<span class="cr-role me">我</span>' : '') + (g === Y ? '<span class="cr-role shi">事</span>' : '') + (dirs.has(g) ? '<span class="cr-role dir">向</span>' : '');
       html += `<div class="xj-gong" id="xj-g${i}"><div><b>${roles}${i}-${esc(d.gongName || GONG_LABEL(i))}</b> <span class="muted">${esc(d.direction || '')}</span> · ${esc(d.jiXiongText || '')}`
         + `${d.isYongShen ? ' <b style="color:#3c763d;">【用神·' + esc(d.yongShenName) + '】</b>' : ''}${d.keYing ? '[' + esc(d.keYing.name) + ']' : ''}${d.menPo ? ' [门迫]' : ''}${d.kongWang ? ' [空亡]' : ''}${d.yiMa ? ' [驿马]' : ''}`
-        + `<br><span class="muted">${esc(d.explain || '')}</span></div>`;
+        + `${CJ && ws[g] ? `　力量 <span class="cj-lv lv-${CJ.level(ws[g].power)}">${CJ.level(ws[g].power)}</span>` : ''}`
+        + `<br><span class="muted">${esc(CJ ? CJ.tidy(d) : d.explain || '')}${CJ && ws[g] ? `<br>强弱由来：${esc(CJ.whyPower(ws[g]))}` : ''}</span></div>`;
       for (const di of (TDP.GONG_ZHI[i] || [])) {
         const t = ln.tianOver(di), j = ln.jiangOf(t), x = XY.read(j, t, riGan);
         const marks = [...(chuanAt[t] || []), keUp.has(t) ? '入课' : '', kong.has(t) ? '六壬旬空' : ''].filter(Boolean);
@@ -560,7 +599,7 @@
     'wuxing-v1': '（照五行推理 v1）', shigan: '（无专一用神，取时干）' };
   /* ---------- 版面收拢：长面板可收起；各面板展开与否记在本机（localStorage，读写失败就用默认） ---------- */
   const FOLD = [   // [标题开头, 键, 默认展开]
-    ['六壬层', 'lr', true], ['四课三传', 'ke', true], ['六壬推理', 'tuili', true], ['书中同课案例', 'book', false],
+    ['本盘拆解', 'chaijie', true], ['六壬层', 'lr', true], ['四课三传', 'ke', true], ['六壬推理', 'tuili', true], ['书中同课案例', 'book', false],
     ['分析与建议', 'fx', true], ['格局', 'geju', true], ['九宫详解', 'jiugong', false], ['穿壬规则', 'rules', true], ['复盘心得', 'xinde', false],
   ];
   const FOLD_KEY = 'chuanren.fold.v1';
@@ -599,7 +638,7 @@
     const R = String(res.quYong.R || ''), Y = String(res.quYong.Y || '');
     const yj = res.yueJiang, L = res.liuren;
 
-    let html = `<div class="panel" id="lrPanel"><h3>六壬层 <span class="exp-badge">实验</span></h3>
+    let html = chaiJiePanel(pan, res) + `<div class="panel" id="lrPanel"><h3>六壬层 <span class="exp-badge">实验</span></h3>
       <div style="font-size:13px;line-height:1.8;">
         <b>月将</b> ${esc(yj.yueJiang)}（${esc(yj.zhongQi || '')}后${yj.since ? '，自 ' + esc(yj.since) : ''}）
         <span class="muted">月将切换规则${esc(yj.status)}</span><br>
@@ -632,7 +671,7 @@
       规则 7–10 为 v2：奇门、六壬两边同向才投票，相反记「混」。</p></div>`;
     $('chuanren').innerHTML = html;
     foldPanels($('chuanren'));
-    // 六壬推理里的「奇门N宫」：跳到九宫详解并闪一下
+    // 本盘拆解、六壬推理里的宫名：跳到九宫详解并闪一下
     $('chuanren').querySelectorAll('.tl-gong').forEach((a) => a.addEventListener('click', (e) => {
       e.preventDefault();
       const t = document.getElementById('xj-g' + a.dataset.gong);

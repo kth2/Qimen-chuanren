@@ -126,6 +126,19 @@
     .ke-up { font-size: 17px; font-weight: 700; }
     .ke-down { font-size: 15px; color: #555; border-top: 1px solid #ddd; }
     .kong-mark { font-size: 10px; color: #b8860b; margin-left: 1px; }
+    .cj-table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.6; }
+    .cj-table th, .cj-table td { border-bottom: 1px solid #eee; padding: 6px 5px; text-align: left; vertical-align: top; }
+    .cj-table th { color: #666; font-weight: 600; }
+    .cj-table td:first-child { width: 34%; }
+    .cj-sub { font-weight: 600; font-size: 14px; margin: 12px 0 4px; }
+    .cj-g { border: 1px solid #e6e6e6; border-radius: 6px; padding: 7px 9px; margin: 6px 0; font-size: 13px; line-height: 1.65; }
+    .cj-role { display: inline-block; font-size: 12px; border-radius: 3px; padding: 0 5px; margin-right: 4px; background: #e8f1ea; color: #2f6b3a; }
+    .cj-lv { font-size: 12px; border-radius: 3px; padding: 0 5px; background: #eee; color: #444; }
+    .cj-lv.lv-有力 { background: #dff0d8; color: #2f6b3a; } .cj-lv.lv-极弱 { background: #f6e3e1; color: #8f3a36; } .cj-lv.lv-偏弱 { background: #faf0dc; color: #7a5a1c; }
+    .cj-goto { white-space: nowrap; }
+    .ai-more { margin-top: 10px; border-top: 1px solid #ddd; padding-top: 6px; }
+    .ai-more > summary { cursor: pointer; color: #555; font-size: 13px; padding: 4px 0; }
+    .ai-duan { font-size: 11px; color: #777; }
     .xj-gong { border-bottom: 1px solid #eee; padding: 6px 0; font-size: 13px; transition: background .4s; }
     .xj-gong.xj-hit { background: #fff8e1; }
     .xj-lr { margin-top: 2px; padding-left: 8px; border-left: 2px solid #e6e0d0; }
@@ -306,7 +319,7 @@
     <button type="button" class="btn" id="loadedBack" style="padding:2px 8px;font-size:12px;background:#666;">回到现在</button>
   </div>
   <nav id="secNav" class="sec-nav" hidden>
-    <a href="#chart">盘面</a><a href="#lrPanel">六壬</a><a href="#tuiliPanel">推理</a><a href="#fxPanel">奇门</a><a href="#jiuGongXiangJie">九宫</a><a href="#rulesPanel">规则</a><a href="#aiPanel">AI</a><a href="#casePanel">案例</a>
+    <a href="#chart">盘面</a><a href="#cjPanel">拆解</a><a href="#lrPanel">六壬</a><a href="#tuiliPanel">推理</a><a href="#fxPanel">奇门</a><a href="#jiuGongXiangJie">九宫</a><a href="#rulesPanel">规则</a><a href="#aiPanel">AI</a><a href="#casePanel">案例</a>
     <button type="button" id="foldAll">全部展开</button>
   </nav>
   <div id="basicInfo" class="panel" style="display:none;"></div>
@@ -449,6 +462,8 @@
   <script src="core/shadow3.js"></script>
   <script src="core/rules.js"></script>
   <script src="core/evalStatus.js"></script>
+  <script src="core/wenju.js"></script>
+  <script src="core/chaijie.js"></script>
   <script src="vendor/qimen-pwa/core/calendar.js"></script>
   <script src="app.js"></script>
   <script src="vendor/qimen-pwa/calendar-ui.js"></script>
