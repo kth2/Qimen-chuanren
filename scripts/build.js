@@ -34,6 +34,7 @@ const COPY = [
   ['core/evalStatus.js', 'core/evalStatus.js'],
   ['core/wenju.js', 'core/wenju.js'],
   ['core/chaijie.js', 'core/chaijie.js'],
+  ['core/hedui.js', 'core/hedui.js'],
   ['core/liuren/tiandipan.js', 'core/liuren/tiandipan.js'],
   ['core/liuren/yuejiang.js', 'core/liuren/yuejiang.js'],
   ['core/liuren/sanchuan.js', 'core/liuren/sanchuan.js'],
