@@ -97,6 +97,19 @@
   }
 
   /* ---------- 纪律 ---------- */
+  /** 成文格式：先答所问，再说理由，术语留到最后。标题固定，页面据此把「专业细析」以下收起 */
+  const CHENGWEN = [
+    '13. 读的人多半不懂奇门。按下列标题次序写，标题照写（用「## 」）：',
+    '「## 直接回答」照【问句分解】逐问作答，一问一行，不漏问、不并问：「一、答案（把握：高／中／低）——一句日常话的理由」。带选项的写所选编号与原文，只选一个（题面注明双选、多选的除外）。'
+      + '把握照证据合流的档位：A 级写高，B 级写中，C 级、D 级或列入须弃权的维度写低，并注明「仅供参考」；把握不是概率。没有依据可答的问，写「此盘答不了」并说缺什么。',
+    '前后要一致：前一问断不成、找不到，后面问时间地点的就写「若能……则……」。问句写明「不成则不用答」的，照办，写「不必答」。',
+    '「## 为什么这样断」3 至 5 条，每条都连成三步：盘上看到什么（宫、门、星、神、干）→ 用日常话是什么意思 → 所以对第几问说明什么。术语第一次出现时，括号里补一句白话。只挑真正左右答案的几条，不罗列。',
+    '「## 拿不准的地方」1 至 3 条：与答案相反的证据、几说相争之处，如实写。没有就写「无明显相反证据」。',
+    '「## 可以怎么做」1 至 3 条，具体、做得到、与上面答案对得上（如先找哪里、哪天再问）。涉及病、官司、投资的，写明以医生、律师等专业意见为准。',
+    '以上四节合计 600 字以内，不写宫位力量的小数，不写 E 几、规则几、证据级别之类的内部编号。',
+    '「## 专业细析」第 3 条的逐宫细析、格局、旺衰四害、应期推演放这里，供懂的人核对。其后是「## 穿壬旁证」（第 10 条），再后是末行结论行。',
+  ].join('\n');
+  const PV = 2;   // 提示词版本，随案例存下（core/casebook.js）：2＝本成文格式
   const DISCIPLINE = [
     '',
     '=== 解读要求（须逐条遵守）===',
@@ -114,6 +127,8 @@
     '9. 「穿壬事宫」取【用神落宫】中第一个落在盘上的用神；引擎无此占类（如终身局、异梦）时按占类表取，此时以穿壬事宫为用神。',
     '【格式】',
     '10. 结尾单列一节「穿壬旁证」：逐条列【穿壬·六壬层】所列各条规则的票、方位或应期，并说明与奇门结论是否一致。规则 8 判的是事是否发生，不是是否如愿。',
+    '【成文】（kt 2026-12-23。只管怎样写给人看；取用、推理步骤、证据包的约束一概照旧。排版以本条为准，盖过上文骨架的次序）',
+    CHENGWEN,
     '【应期】',
     R7_STOPPED
       ? '12. 问到应期时，照奇门一路给答案：上方【应期与数字】块（填实、冲实）与奇门应期融合法，写明依据与所取日支，最终应期一至两支。'
@@ -222,8 +237,20 @@
     const can = !!(MD && MD.render) && MD.looksMarkdown(_raw);
     bar.style.display = can ? 'block' : 'none';
     $('aiRawToggle').textContent = _showRaw ? '显示表格' : '查看原文';
-    if (can && !_showRaw) { box.classList.add('md-on'); box.innerHTML = MD.render(_raw); }
+    if (can && !_showRaw) { box.classList.add('md-on'); box.innerHTML = MD.render(_raw); foldPro(box); }
     else { box.classList.remove('md-on'); box.textContent = _raw; }
+  }
+  /** 「专业细析」起到文末收进一个可展开的框；末行结论行缩小（对照表已列出） */
+  function foldPro(box) {
+    const h = [...box.querySelectorAll('.md-h')].find((x) => /^专业细析/.test(x.textContent.trim()));
+    if (h && h.parentNode === box) {
+      const d = document.createElement('details'), sm = document.createElement('summary');
+      d.className = 'ai-more'; sm.textContent = '专业细析与穿壬旁证（懂奇门的人核对用）';
+      d.appendChild(sm);
+      box.insertBefore(d, h);
+      while (d.nextSibling) d.appendChild(d.nextSibling);
+    }
+    [...box.querySelectorAll('.md-p')].forEach((p) => { if (/^【(奇门断|六壬断)】/.test(p.textContent.trim())) p.classList.add('ai-duan'); });
   }
   function stream(t) { _raw = t; const b = $('aiAnswer'); b.classList.remove('md-on'); b.textContent = t; }
   function head(cat) {
@@ -268,8 +295,19 @@
   }
 
   /** 供测试：不调模型，只组出要发给模型的 system 与 user */
+  /** 问句分解。forEvidence：取「所问之物」的类象时用，去掉选项——「②书房」的书不是所问之物；问时间、多少的选项留着（取数要看量级） */
+  function wenJu(q) {
+    const WJ = window.ChuanRenWenJu;
+    if (!WJ) return null;
+    try {
+      const w = WJ.split(q);
+      const keep = w.parts.filter((p) => p.ask && (p.kind === 'when' || p.kind === 'amount') && p.options.length).map((p) => p.options.map((o) => o.text).join(' '));
+      return Object.assign(w, { prompt: WJ.toPrompt(w), forEvidence: [w.bare].concat(keep).filter(Boolean).join('\n') || q });
+    } catch (e) { return null; }
+  }
   async function buildMessages(ctx, q) {
     const { pan, res, school, engineCategory, nianMing } = ctx;
+    const wj = wenJu(q);
     const mt = await methodText(school);
     const nmGan = !nianMing ? '' : nianMing[0] === '甲' ? nianMing : nianMing[0];
     const builder = school === 'feipan' ? QM.feipanPredict : QM.zhuanpanPredict;
@@ -294,14 +332,15 @@
         const explicit = ctx.domainSource === 'explicit';
         const rc = { category: engineCategory, uiPick: explicit ? ctx.ui : '', explicit };
         const catMap = (YS && YS.categoryMap) ? YS.categoryMap(ctx.ui || engineCategory, school === 'feipan' ? 'feipan' : 'zhuanpan') : null;
-        ev = await RD.evidenceFor({ pan, q, school, prompt, rc, catMap, nianMing: nmGan, fallbackCategory: engineCategory,
+        ev = await RD.evidenceFor({ pan, q: wj ? wj.forEvidence : q, school, prompt, rc, catMap, nianMing: nmGan, fallbackCategory: engineCategory,
           ysGongs, wsBlock: ws, yqBlock: yq, base: 'vendor/qimen-pwa/', omit: ['wuxing'] });
       } catch (e) { console.warn('[穿壬] 证据包排不出，本次退回旺衰、应期两段：', e.message); }
     }
     // 证据包已含旺衰四害、应期、问句方向，有它就不再另拼，免得同一内容进两次
     const qimenBlocks = ev.evBlock ? ev.evBlock : frLine + ws + yq + wx;
     const user = prompt.user + gg + qimenBlocks + '\n' + chuanRenBlock(pan, res, nianMing) +
-      `\n\n【再次提醒】占问：${q}。奇门为主，穿壬只作旁证；结尾单列「穿壬旁证」。` + QM_DUAN_TAIL;
+      (wj ? '\n\n' + wj.prompt : '') +
+      `\n\n【再次提醒】占问：${q}。奇门为主，穿壬只作旁证。照第 13 条的标题次序写：先「## 直接回答」逐问作答${wj ? `（共 ${wj.parts.length} 问）` : ''}，用日常话；术语细节放「## 专业细析」，再单列「## 穿壬旁证」。` + QM_DUAN_TAIL;
     const sysEv = ev.evBlock ? ev.sysExtra + EVIDENCE_NOTE : '';
     return { system: prompt.system + '\n' + DISCIPLINE + sysEv, user, category: (prompt.context && prompt.context.category) || engineCategory, framing: fr,
       evidence: ev.runOut && ev.runOut.evidence ? ev.runOut : null };
@@ -313,7 +352,7 @@
     const box = $('aiLrAnswer');
     if (!box) return;
     box.style.display = text ? 'block' : 'none';
-    if (done && MD && MD.render && MD.looksMarkdown(text)) { box.classList.add('md-on'); box.innerHTML = MD.render(text); }
+    if (done && MD && MD.render && MD.looksMarkdown(text)) { box.classList.add('md-on'); box.innerHTML = MD.render(text); foldPro(box); }
     else { box.classList.remove('md-on'); box.textContent = text; }
   }
   async function runLiuren(ctx, q) {
@@ -353,8 +392,19 @@
     const sameWhere = (a1, b1) => (opt(a1) && opt(a1) === opt(b1)) || (bare(a1) && bare(b1) && (bare(a1).includes(bare(b1)) || bare(b1).includes(bare(a1))));
     const same = (k) => (q && l ? (k === 'event' ? q.event === l.event && q.event !== '?' : k === 'where' ? !!(q[k] && l[k] && sameWhere(q[k], l[k])) : q[k] && l[k] && q[k] === l[k]) : false);
     const row = (t, k) => `<tr><td>${t}</td><td>${cell(q, k)}</td><td>${cell(l, k)}</td><td>${q && l ? (same(k) ? '同' : k === 'event' ? '<b>异</b>' : '各说') : ''}</td></tr>`;
-    box.innerHTML = `<table class="cmp-table"><thead><tr><th></th><th>奇门断</th><th>六壬断</th><th></th></tr></thead><tbody>${row('所问之事', 'event')}${row('在何处', 'where')}${row('应期', 'when')}</tbody></table>
-      <div class="muted" style="font-size:12px;">两份各自断，不合成一个答案；由你取舍。准确率页按这两行分开记对错。</div>`;
+    // 逐问对照（两份末行写了「各问」就用它；旧案例没有，仍按在何处、应期两行）
+    let eachRows = '';
+    if ((q && q.each) || (l && l.each)) {
+      const parts = (wenJu(String((a && a.question) || $('aiQuestion').value || '')) || { parts: [] }).parts;
+      const of = (x, no, n) => { const e = x && x.each; return e ? (e.find((y) => y.no === no) || e.find((y) => y.no === String(n + 1)) || {}).ans || '' : ''; };
+      eachRows = parts.map((p, n) => {
+        const qa = of(q, p.no, n), la = of(l, p.no, n), t = p.ask.length > 24 ? '…' + p.ask.slice(-22) : p.ask || p.options.map((o) => o.no + o.text).join(' ');
+        const c2 = (x) => (x ? esc(x) : '<span class="muted">未写</span>');
+        return `<tr><td>${parts.length > 1 ? p.no + '、' : ''}${esc(t)}</td><td>${c2(qa)}</td><td>${c2(la)}</td><td>${qa && la ? (sameWhere(qa, la) ? '同' : p.options.length || p.kind === 'yes' ? '<b>异</b>' : '各说') : ''}</td></tr>`;
+      }).join('');
+    }
+    box.innerHTML = `<table class="cmp-table"><thead><tr><th></th><th>奇门断</th><th>六壬断</th><th></th></tr></thead><tbody>${row('所问之事', 'event')}${eachRows || row('在何处', 'where') + row('应期', 'when')}</tbody></table>
+      <div class="muted" style="font-size:12px;">两份各自断，不合成一个答案；由你取舍。准确率页按「所问之事」一行分开记对错。</div>`;
     box.style.display = 'block';
   }
 
@@ -387,7 +437,7 @@
       const RD = window.QimenReading, oc = RD && RD.offChart ? RD.offChart(ans) : null;
       if (oc && oc.off) { $('aiOffChartText').textContent = RD.OFF_CHART_NOTE; $('aiOffChart').style.display = 'block'; }
       const u = (LLM.lastUsed && LLM.lastUsed()) || LLM.info();
-      window._lastAI = { ctx, question: q, answer: ans || '', model: `${u.provider}/${u.model}` };   // 供「存为案例」取用，只认同一张盘、同一问句
+      window._lastAI = { ctx, question: q, answer: ans || '', model: `${u.provider}/${u.model}`, pv: PV };   // 供「存为案例」取用，只认同一张盘、同一问句
       $('aiAnswer').classList.remove('ai-stale');
       const lr = await lrJob;
       if (lr && lr.answer && window._lastAI && window._lastAI.ctx === ctx && window._lastAI.question === q) window._lastAI.lr = { answer: lr.answer, model: lr.model };
@@ -401,7 +451,7 @@
   /* ---------- 两份断语（kt 2026-12-20）：奇门断照旧，另调一次 AI 出「六壬断」，只给六壬材料 ----------
    * 省用量：六壬断不带奇门纲要、证据包与穿壬规则，只给课传与六壬推理；作答限 400 字；与奇门断同时发出。
    * 两份末行都写固定格式的结论行（core/casebook.js parseDuan），准确率页据此、对照盲标分开记对错。 */
-  const DUAN_LINE = '所问之事：会发生／不会发生／不定；在何处：…（无则写—）；应期：…（无则写—）';
+  const DUAN_LINE = '所问之事：会发生／不会发生／不定；在何处：…（无则写—）；应期：…（无则写—）；各问：一＝…｜二＝…（照【问句分解】逐问写最短的答案，选项写编号与原文）';
   const QM_DUAN_TAIL = '\n结尾最后一行固定格式（供与六壬断对照、记账，照写不加字）：【奇门断】' + DUAN_LINE
     + '。「所问之事」是问句里问会不会、能不能的那件事本身（如问「会被拘留吗」，所问之事＝被拘留），不是吉凶；与上文的唯一答案一致。';
   const ZHI_DIR = { 子: '北', 丑: '东北', 寅: '东北', 卯: '东', 辰: '东南', 巳: '东南', 午: '南', 未: '西南', 申: '西南', 酉: '西', 戌: '西北', 亥: '西北' };
@@ -411,7 +461,7 @@
       + '〔伍书 N〕为伍剑虹《大六壬精义讲解》书页，只作参照；标〔本 app 取法〕或【待核】的不是书中原话，引用时照标。',
     '不得引用毕法赋、心镜、指掌等未给出的书或口诀；不得只凭天将吉凶下断（《探原》书页 82：乘神生干则凶将亦吉，乘神克干则吉将亦凶）。',
     '作答要求：',
-    '1. 照问句逐问作答：问句分了几问（一、二、三或①②③），就照它的次序与编号逐问回答，每问先给答案、再给六壬依据；问句没分问，就答所问之事成不成。不另起「用神」「成败」之类的段落。',
+    '1. 照【问句分解】逐问作答，一问一段，不漏问：先写「一、答案（把握：高／中／低）」，再用日常话说一句理由，最后写六壬依据；术语第一次出现时括号里补一句白话。把握：几条依据同向写高，有相反依据写中，只有一条或勉强对上写低；不是概率。不另起「用神」「成败」之类的段落。',
     '2. 带选项的问，必须从所给选项里选一个，写出编号与原文（如「③卧室」），并说明是哪一条六壬之象对上了它；材料里找不到能对上的象，就写「六壬此处无据，不选」，不得凭常识硬选。',
     '3. 成不成、会不会、能不能：以日干为我、日支为彼，合三传发端、移易、归计与占类专项来断。「所问之事」是问句里问会不会、能不能的那件事本身（如问「会被拘留吗」，所问之事＝被拘留），不是吉凶。依据不足才断「不定」。',
     '4. 在哪里、什么样：先用「占类专项」里的论方所、论住居（屋内何处）、论高低、论远近、论新旧（《探原》书页 85–87），再参发用所临地盘支的方位（子北、丑寅东北、卯东、辰巳东南、午南、未申西南、酉西、戌亥西北）与三传象义。',
@@ -466,7 +516,7 @@
   /** 供测试：六壬断要发给模型的 system 与 user */
   function buildLiurenMessages(ctx, q) {
     const { pan, res, nianMing } = ctx;
-    const user = `【占问】${q}\n【占类】${ctx.ui || res.domain || '综合'}\n` + liurenFacts(pan, res, nianMing) + dayTable(ctx)
+    const user = `【占问】${q}\n【占类】${ctx.ui || res.domain || '综合'}\n` + liurenFacts(pan, res, nianMing) + dayTable(ctx) + ((wj) => (wj ? '\n' + wj.prompt : ''))(wenJu(q))
       + `\n\n【再次提醒】照问句逐问作答，带选项的必选其一或写「六壬此处无据，不选」；500 字以内；末行照格式写【六壬断】。占问：${q}`;
     return { system: LR_SYSTEM, user };
   }

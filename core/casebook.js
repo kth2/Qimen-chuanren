@@ -76,7 +76,8 @@
         secondGongs: r.secondGongs, qimenGong: r.qimenGong, yingQi: r.yingQi || null, mo: r.mo,
         picks: r.picks, method: r.method || '', verdict: r.verdict || '', lr: r.lr, qm: r.qm, gui: r.gui || null })),
       wuxing: res.wuxing && res.wuxing.applicable ? { score: res.wuxing.score, verdict: res.wuxing.verdict } : null,
-      ai: ai ? { answer: String(ai.answer || '').slice(0, 8000), model: ai.model || '' } : null,
+      // pv：提示词版本。2＝2026-12-23 起「直接回答在前、逐问作答」的成文格式；没有 pv 的是之前的
+      ai: ai ? Object.assign({ answer: String(ai.answer || '').slice(0, 12000), model: ai.model || '' }, ai.pv ? { pv: ai.pv } : {}) : null,
       // 六壬断：同一盘另调一次 AI、只给六壬材料的解读（kt 2026-12-20）
       aiLr: ai && ai.lr && ai.lr.answer ? { answer: String(ai.lr.answer).slice(0, 4000), model: ai.lr.model || '' } : null,
       feedback: null,
@@ -116,7 +117,14 @@
     if (!last) return null;
     const rest = last[2] || '';
     const pick = (k) => { const x = rest.match(new RegExp(k + '[:：]\\s*([^；;\\n]*)')); const v = x ? x[1].trim().replace(/[。.]$/, '') : ''; return v && v !== '—' && v !== '-' ? v : ''; };
-    return { event: last[1] === '会发生' ? 'yes' : last[1] === '不会发生' ? 'no' : '?', where: pick('在何处'), when: pick('应期') };
+    const out = { event: last[1] === '会发生' ? 'yes' : last[1] === '不会发生' ? 'no' : '?', where: pick('在何处'), when: pick('应期') };
+    // 各问：一＝②能找到｜二＝…（2026-12-23 起才有）
+    const each = pick('各问');
+    if (each) {
+      const list = each.split(/[｜|]/).map((x) => x.match(/^\s*([一二三四五六七八九十\d]+)\s*[＝=：:]\s*(.+?)\s*$/)).filter(Boolean).map((x) => ({ no: x[1], ans: x[2] }));
+      if (list.length) out.each = list;
+    }
+    return out;
   }
   /** 某份断语断的是如愿还是不如愿（是非题、盼怕已标才算；「不定」不计） */
   function duanPred(rec, side) {

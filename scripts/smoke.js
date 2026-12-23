@@ -223,7 +223,7 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     assert(w._calls.length === 2 && qmCall && lrCall, '应同时发出奇门断、六壬断两份：' + w._calls.length + ' ' + d.getElementById('aiLrStatus').textContent);
     assert(/结尾最后一行固定格式[^\n]*【奇门断】所问之事/.test(qmCall.u), '奇门断缺结论行要求');
     assert(/四课：/.test(lrCall.u) && /三传/.test(lrCall.u) && /六壬推理/.test(lrCall.u) && /本份断语的主要依据/.test(lrCall.u), '六壬断缺课传或推理');
-    assert(/照问句逐问作答/.test(lrCall.s) && /必须从所给选项里选一个/.test(lrCall.s) && /论住居/.test(lrCall.s), '六壬断缺逐问作答、选项或论住居的要求');
+    assert(/照【问句分解】逐问作答/.test(lrCall.s) && /【问句分解】/.test(lrCall.u) && /必须从所给选项里选一个/.test(lrCall.s) && /论住居/.test(lrCall.s), '六壬断缺逐问作答、选项或论住居的要求');
     assert(/【起盘后各日支】\S{1,2} \d{2}-\d{2}（当日）/.test(lrCall.u) && (lrCall.u.match(/【起盘后各日支】.*/)[0].split('，').length === 12), '六壬断缺起盘后各日支对照：' + (lrCall.u.match(/【起盘后各日支】.*/) || [''])[0]);
     assert(!/纲要|值符|值使|休门|生门|伤门|杜门|死门|惊门|天蓬|天芮|天冲|天辅|天英|天心|天任|[坎坤震巽乾兑艮离][一二三四六七八九]宫|奇门\d宫|规则 ?\d|穿壬·六壬层/.test(lrCall.u + lrCall.s.replace('独立于奇门', '').replace('不要提奇门', '').replace('看不到奇门盘', '')), '六壬断混进了奇门或规则材料：' + ((lrCall.u + lrCall.s.replace('独立于奇门', '').replace('不要提奇门', '').replace('看不到奇门盘', '')).match(/.{0,40}(纲要|值符|值使|休门|生门|伤门|杜门|死门|惊门|天蓬|天芮|天冲|天辅|天英|天心|天任|[坎坤震巽乾兑艮离][一二三四六七八九]宫|奇门\d宫|规则 ?\d|穿壬·六壬层).{0,40}/) || [''])[0]);
     const ratio = (lrCall.s.length + lrCall.u.length) / (qmCall.s.length + qmCall.u.length);
@@ -241,6 +241,29 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     assert(w._calls.length === 1 && !/独立于奇门/.test(w._calls[0].s), '重问应只重跑奇门断：' + w._calls.length);
     for (let i = 0; i < 40 && !(w._lastAI && w._lastAI.lr); i++) await sleep(50);
     assert(w._lastAI.lr && /【六壬断】/.test(w._lastAI.lr.answer), '重问后六壬断应沿用'); }
+  // 问句分解、本盘拆解、成文格式（kt 2026-12-23）
+  { const q0 = d.getElementById('aiQuestion').value, old = w.LLM ? w.LLM.chat : null;
+    const q = '昨天要用眼镜，找不到了\n一①找不到？②能找到？\n二如果能找到，在什么时候找到？\n三在什么位置能找到？【六选一】\n①客厅 ②书房③卧室④包里面 ⑤衣服口袋⑥楼上办公桌';
+    d.getElementById('aiQuestion').value = q; d.getElementById('castBtn').click(); await sleep(100);
+    const cj = d.getElementById('cjPanel');
+    assert(cj && /你问了 3 件事/.test(cj.textContent) && /候选 .日（\d\d-\d\d/.test(cj.textContent) && /人与事的关系/.test(cj.textContent), '本盘拆解不对：' + (cj ? cj.textContent.slice(0, 200) : '无'));
+    assert(!/入宫，。|」\(\)/.test(d.getElementById('jiuGongXiangJie').textContent), '九宫详解仍有残句');
+    const m = await w.ChuanRenAI.buildMessages(w._chuanrenCtx, q);
+    assert(/【问句分解】共 3 问/.test(m.user) && /## 直接回答/.test(m.system) && !/所问「(书|房)/.test(m.user), '提示词缺问句分解／成文格式，或仍把选项当所问之物');
+    w.eval(`window._old2 = LLM.chat; LLM.chat = async (s, u, onTok) => (/独立于奇门/.test(s) ? '一、②能找到（把握：低）\\n【六壬断】所问之事：会发生；在何处：①客厅；应期：酉；各问：一＝②能找到｜二＝酉日 12-13｜三＝①客厅'
+      : '## 直接回答\\n一、②能找到\\n\\n## 为什么这样断\\n- 甲\\n\\n## 专业细析\\n### 用神\\n巽四宫\\n\\n## 穿壬旁证\\n规则5\\n\\n【奇门断】所问之事：会发生；在何处：③卧室；应期：午；各问：一＝②能找到｜二＝午日 12-10｜三＝③卧室');`);
+    d.getElementById('aiBtn').click();
+    for (let i = 0; i < 60 && !(w._lastAI && w._lastAI.question === q && w._lastAI.lr); i++) await sleep(50);
+    const fold = d.querySelector('#aiAnswer details.ai-more');
+    assert(fold && /巽四宫/.test(fold.textContent) && /规则5/.test(fold.textContent) && !/直接回答/.test(fold.textContent) && !fold.open, '专业细析未收起');
+    assert(w._lastAI.pv === 2, '未记提示词版本');
+    const rows = [...d.querySelectorAll('#aiCmp tbody tr')].map((r) => r.textContent);
+    assert(rows.length === 4 && /能找到.*同$/.test(rows[1]) && /③卧室①客厅异$/.test(rows[3]), '逐问对照不对：' + rows.join(' / '));
+    w.eval('LLM.chat = window._old2');
+    d.getElementById('aiQuestion').value = q0; d.getElementById('castBtn').click(); await sleep(100);
+    d.getElementById('aiBtn').click();
+    for (let i = 0; i < 60 && !(w._lastAI && w._lastAI.question === q0 && w._lastAI.lr); i++) await sleep(50); }
+  console.log('✓ 问句分解、本盘拆解、成文格式、逐问对照');
   console.log('✓ AI 解读：奇门断、六壬断同时作答并对照；六壬断只给六壬材料；重问只重跑奇门断');
   // 六壬推理逐条「问」：请 AI 讲这一条
   { w.eval("window._askCalls = []; const _orig = LLM.chat; window._origChat = _orig; LLM.chat = async (s, u, onTok) => { window._askCalls.push({ s, u }); onTok('这一条说的是……'); return '这一条说的是……（讲解完）'; }");

@@ -248,3 +248,10 @@ test('存案例：有六壬断就另存 aiLr', () => {
   assert.deepEqual(r.aiLr, { answer: '【六壬断】所问之事：不定', model: 'g' });
   assert.equal(CB.makeRecord({ id: 'y', now: '2026-12-20T00:00:00Z', ctx, question: 'q', ai: { answer: 'a', model: 'g' } }).aiLr, null);
 });
+
+test('结论行带「各问」：逐问取答案；旧格式没有就不给；提示词版本随案例存', () => {
+  const p = CB.parseDuan('【奇门断】所问之事：会发生；在何处：③卧室；应期：午；各问：一＝②能找到｜二＝午日 12-10｜三＝③卧室', '奇门断');
+  assert.deepEqual(p.each, [{ no: '一', ans: '②能找到' }, { no: '二', ans: '午日 12-10' }, { no: '三', ans: '③卧室' }]);
+  assert.equal(p.where, '③卧室');
+  assert.equal(CB.parseDuan('【奇门断】所问之事：会发生；在何处：—；应期：午', '奇门断').each, undefined);
+});
