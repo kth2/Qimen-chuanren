@@ -259,6 +259,22 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     assert(w._lastAI.pv === 2, '未记提示词版本');
     const rows = [...d.querySelectorAll('#aiCmp tbody tr')].map((r) => r.textContent);
     assert(rows.length === 4 && /能找到.*同$/.test(rows[1]) && /③卧室①客厅异$/.test(rows[3]), '逐问对照不对：' + rows.join(' / '));
+    // 漏写末行 → 照直接回答补；说错门星落宫 → 提醒，改正再答时带上盘面；繁忙 → 少重试且不改用户设置
+    { const bm = w._chuanrenCtx.pan.baMen, g0 = Object.keys(bm).find((g) => bm[g] === '杜门'), bad = g0 === '8' ? '震三' : '艮八';
+      w._seenRetry = []; w._fixU = '';
+      w.localStorage.setItem('qm_llm_cfg', JSON.stringify({ provider: 'gemini', geminiKey: 'k', geminiFallbackModel: 'b', maxRetries: 3 }));
+      w.eval(`LLM.chat = async (s, u, onTok, onSt) => { if (/独立于奇门/.test(s)) return '一、②能找到\\n【六壬断】所问之事：会发生；在何处：—；应期：—；各问：一＝②能找到';
+        window._seenRetry.push(LLM.getCfg().maxRetries); window._fixU = u; onSt('Gemini 服务方过载(503)，1 秒后第 1 次重试…');
+        return '## 直接回答\\n一、②能找到（把握：中）——在屋里。\\n二、**12月8日**（把握：中）\\n三、⑥楼上办公桌（把握：低）\\n\\n## 为什么这样断\\n玄武落${bad}宫且逢杜门，物被盖住。'; }`);
+      d.getElementById('aiBtn').click(); await sleep(30); for (let i = 0; i < 60 && d.getElementById('aiStatus').textContent !== '完成'; i++) await sleep(50);
+      const rs = [...d.querySelectorAll('#aiCmp tbody tr')].map((r) => r.textContent);
+      assert(/会发生会发生同/.test(rs[0]) && /12月8日/.test(rs[2]) && /⑥楼上办公桌/.test(rs[3]), '漏写末行未补：' + rs.join(' / '));
+      assert(d.getElementById('aiHeDui').style.display === 'block' && d.getElementById('aiHeDuiText').textContent.includes('AI 说杜门在' + bad + '宫'), '说错落宫未提醒');
+      d.getElementById('aiFixBtn').click(); await sleep(30); for (let i = 0; i < 60 && d.getElementById('aiStatus').textContent !== '完成'; i++) await sleep(50);
+      assert(/【改正】[^\n]*杜门在/.test(w._fixU), '改正再答未带盘面');
+      assert(w._seenRetry.join() === '1,0', '有备用时应少重试：' + w._seenRetry.join());
+      assert(JSON.parse(w.localStorage.getItem('qm_llm_cfg')).maxRetries === 3, '改动了用户的 AI 设置');
+      w.localStorage.removeItem('qm_llm_cfg'); }
     w.eval('LLM.chat = window._old2');
     d.getElementById('aiQuestion').value = q0; d.getElementById('castBtn').click(); await sleep(100);
     d.getElementById('aiBtn').click();

@@ -126,6 +126,24 @@
     }
     return out;
   }
+  /** 模型漏写末行时，照它自己写的「直接回答」补一条结论行。parts：问句分解。只抄答案，不另断；
+   *  会不会发生只看第一道是非问，读不出就「不定」。补不出返回 '' */
+  function deriveDuan(text, tag, parts) {
+    if (!text || parseDuan(text, tag) || !(parts || []).length) return '';
+    const t = String(text).replace(/\*/g, ''), i = t.search(/直接回答/);
+    if (i < 0) return '';
+    const body = t.slice(i + 4).split(/\n\s*(?:#+\s*)?为什么这样断/)[0];
+    const each = [];
+    for (const p of parts) {
+      const m = body.match(new RegExp('(?:^|\\n)[\\s\\-]*' + p.no + '\\s*[、.．：:]\\s*([^\\n]+)'));
+      if (m) each.push({ p, ans: m[1].split(/[（(]\s*把握|——|。/)[0].replace(/[；;｜|]/g, '，').trim().slice(0, 40) });
+    }
+    if (!each.length) return '';
+    const of = (k) => (each.find((x) => x.p.kind === k) || {}).ans || '—';
+    const y = (each.find((x) => x.p.kind === 'yes') || {}).ans || '';
+    const ev = !y || /不定|不好说|答不了|难说/.test(y) ? '不定' : /不|没|未|无法|难以|否/.test(y) ? '不会发生' : /能|会|可以|成|有|是/.test(y) ? '会发生' : '不定';
+    return `【${tag}】所问之事：${ev}；在何处：${of('where')}；应期：${of('when')}；各问：${each.map((x) => x.p.no + '＝' + x.ans).join('｜')}`;
+  }
   /** 某份断语断的是如愿还是不如愿（是非题、盼怕已标才算；「不定」不计） */
   function duanPred(rec, side) {
     const a = side === 'lr' ? rec.aiLr : rec.ai;
@@ -446,6 +464,6 @@
   }
 
   return { FORMAT, VERSION, EVAL, VERDICT_LABEL, VERDICT_SCORE, makeRecord, labels, outcome, aiPred, happened,
-    R7_EVAL, judgeR7, DUAN_TAG, parseDuan, duanPred, labelPrompt, parseLabel, DIR_GONG, S8_KEYS, FILL_V, dateInText, resolveDate, timedOf, dateOf, dayZhi, dateConflict, yingQiOk, gongOf, s8Of, needsLabel,
+    R7_EVAL, judgeR7, DUAN_TAG, parseDuan, deriveDuan, duanPred, labelPrompt, parseLabel, DIR_GONG, S8_KEYS, FILL_V, dateInText, resolveDate, timedOf, dateOf, dayZhi, dateConflict, yingQiOk, gongOf, s8Of, needsLabel,
     dedupe, score, stats };
 });

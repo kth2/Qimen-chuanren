@@ -107,7 +107,7 @@
     '「## 拿不准的地方」1 至 3 条：与答案相反的证据、几说相争之处，如实写。没有就写「无明显相反证据」。',
     '「## 可以怎么做」1 至 3 条，具体、做得到、与上面答案对得上（如先找哪里、哪天再问）。涉及病、官司、投资的，写明以医生、律师等专业意见为准。',
     '以上四节合计 600 字以内，不写宫位力量的小数，不写 E 几、规则几、证据级别之类的内部编号。',
-    '「## 专业细析」第 3 条的逐宫细析、格局、旺衰四害、应期推演放这里，供懂的人核对。其后是「## 穿壬旁证」（第 10 条），再后是末行结论行。',
+    '「## 专业细析」第 3 条的逐宫细析、格局、旺衰四害、应期推演放这里，供懂的人核对，800 字以内，前面说过的不重复。说某门、某星在某宫之前，先对【九宫】一栏，不得张冠李戴。其后是「## 穿壬旁证」（第 10 条），再后是末行结论行。',
   ].join('\n');
   const PV = 2;   // 提示词版本，随案例存下（core/casebook.js）：2＝本成文格式
   const DISCIPLINE = [
@@ -346,6 +346,41 @@
       evidence: ev.runOut && ev.runOut.evidence ? ev.runOut : null };
   }
 
+  /* ---------- 省等待（kt 2026-12-23） ----------
+   * llm.js 每个模型繁忙时重试 3 次才换备用；两份断语同时跑，主选一忙就要白等几轮。
+   * 有备用时：只重试 1 次就换；十分钟内碰过繁忙的，不重试，直接换。先后次序仍照用户所设（主选在前）。
+   * 没有备用时照用户所设的次数。llm.js 是奇门 app 共用的，不改它：只在它读设置的那一刻换上重试次数，随即还原
+   *（chat 一开头就同步读完设置，中间没有 await，不会让别处读到临时值）。 */
+  let _busyAt = 0;
+  function chat(system, user, onToken, onStatus) {
+    const cfg = LLM.getCfg ? LLM.getCfg() : null;
+    const p = cfg && (cfg.provider || 'gemini'), fb = cfg && cfg.fallbackProvider;
+    const hasFb = !!cfg && ((p === 'gemini' && cfg.geminiFallbackModel) || (p === 'custom' && cfg.customFallbackModel)
+      || (fb && fb !== p && fb !== 'none' && (fb === 'gemini' ? cfg.geminiKey : fb === 'custom' ? cfg.customUrl : true)));
+    const say = (t) => { if (/过载|受限|改用备用/.test(t)) _busyAt = Date.now(); if (onStatus) onStatus(t); };
+    if (!hasFb || !LLM.saveCfg) return LLM.chat(system, user, onToken, say);
+    const own = cfg.maxRetries === '' || cfg.maxRetries == null ? 3 : Number(cfg.maxRetries);
+    const want = Math.min(own, Date.now() - _busyAt < 600000 ? 0 : 1);
+    const KEY = 'qm_llm_cfg', old = localStorage.getItem(KEY);
+    try {
+      LLM.saveCfg(Object.assign({}, cfg, { maxRetries: want }));
+      return LLM.chat(system, user, onToken, say);
+    } finally { if (old == null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, old); }
+  }
+  /** 逐字显示合并到每 120 毫秒一次；cancel() 之后不再画（免得迟到的一笔盖掉排好版的） */
+  function slow(fn) {
+    let t = 0, last = null;
+    const f = (x) => { last = x; if (!t) t = setTimeout(() => { t = 0; fn(last); }, 120); };
+    f.cancel = () => { clearTimeout(t); t = 0; };
+    return f;
+  }
+  /** 漏写末行的，照「直接回答」补上，并写明是程序补的 */
+  function withDuan(ans, tag, q) {
+    const CB = window.ChuanRenCasebook, w = wenJu(q);
+    const d = CB && CB.deriveDuan && w ? CB.deriveDuan(ans, tag, w.parts) : '';
+    return d ? ans + '\n\n（模型漏写末行，以下由程序照「直接回答」抄出）\n\n' + d : ans;
+  }
+
   /* ---------- 六壬断的显示 ---------- */
   let _lr = null;   // { ctx, question, answer, model }
   function paintLr(text, done) {
@@ -363,8 +398,11 @@
       window._aiLrMessages = m;
       if (st) st.textContent = '六壬断生成中…';
       paintLr(hd, false);
-      const ans = await LLM.chat(m.system, m.user, (full) => paintLr(hd + (full || ''), false), (msg) => { if (st) st.textContent = msg; });
+      const tick = slow((full) => paintLr(hd + (full || ''), false));
+      let ans;
+      try { ans = await chat(m.system, m.user, tick, (msg) => { if (st) st.textContent = msg; }); } finally { tick.cancel(); }
       const u = (LLM.lastUsed && LLM.lastUsed()) || i;
+      ans = withDuan(ans, '六壬断', q);
       _lr = { ctx, question: q, answer: ans || '', model: `${u.provider}/${u.model}` };
       const hd2 = `【六壬断　模型：${u.provider}/${u.model}${u.fellBack ? `（备用接管；主选 ${i.provider}/${i.model}）` : ''}　只看六壬·实验】\n\n`;
       paintLr(hd2 + (ans || '（无内容）'), true);
@@ -408,6 +446,15 @@
     box.style.display = 'block';
   }
 
+  /** 核对盘面：奇门断说错门、星落宫的，提醒并可照盘改正再答（core/hedui.js） */
+  let _wrong = [];
+  function heDui(ans, ctx) {
+    const box = $('aiHeDui'), H = window.ChuanRenHeDui;
+    _wrong = H && box ? H.check(ans, ctx && ctx.pan) : [];
+    if (!box) return;
+    box.style.display = _wrong.length ? 'block' : 'none';
+    if (_wrong.length) $('aiHeDuiText').textContent = '⚠ 与盘面不符：' + _wrong.map((x) => `AI 说${x.sign}在${x.saidName}宫，盘上在${x.realName}宫`).join('；') + '。由此得出的理由不可用。';
+  }
   async function runAI(retry) {
     const ctx = window._chuanrenCtx;
     if (!ctx || !ctx.res) { $('aiStatus').textContent = '请先排盘'; return; }
@@ -417,32 +464,44 @@
     $('aiAnswerBar').style.display = 'none';
     $('aiOffChart').style.display = 'none';
     if ($('aiCmp')) $('aiCmp').style.display = 'none';
-    $('aiStatus').textContent = 'AI 解读中…（奇门断、六壬断同时生成，边生成边显示）';
+    if ($('aiHeDui')) $('aiHeDui').style.display = 'none';
+    const t0 = Date.now(); let stage = 'AI 解读中，等模型开始作答…';
+    const clock = setInterval(() => { $('aiStatus').textContent = `${stage}（${Math.round((Date.now() - t0) / 1000)} 秒）`; }, 1000);
+    $('aiStatus').textContent = stage;
     try {
       const m = await buildMessages(ctx, q);
       // 上一次回复离题时的重问：只在末尾加一句，要求照盘作答；盘面、规则、纪律一字不动
+      if (retry === 'fix') m.user += '\n\n【改正】上一次的回复把盘面看错了：' + _wrong.map((x) => `说${x.sign}在${x.saidName}宫，盘上${x.sign}在${x.realName}宫`).join('；') + '。请照上方【九宫】重新推断，凡由此得出的结论一并重审，不要只换字。';
       if (retry === true) m.user += '\n\n【重问】上一次的回复没有引用盘面。用户明知这是传统术数，要的是照上方盘面与规则推出的断语；请逐项引用宫位、门星神与规则票作答，不要改写成科普或心理建议。';
       window._aiMessages = m;   // 便于在控制台核对喂给模型的内容
       // 六壬断与奇门断同时发出；重问只重跑奇门那份（同盘同问句的六壬断沿用）
       const sameLr = _lr && _lr.ctx === ctx && _lr.question === q && _lr.answer;
-      const lrJob = retry === true && sameLr ? Promise.resolve(_lr) : runLiuren(ctx, q);
+      const lrJob = (retry === true || retry === 'fix') && sameLr ? Promise.resolve(_lr) : runLiuren(ctx, q);
       $('aiAnswer').style.display = 'block'; _showRaw = false; stream(head(m.category));
       let streamed = false;
-      const ans = await LLM.chat(m.system, m.user, (full) => { streamed = true; stream(head(m.category) + (full || '')); },
-        (msg) => { $('aiStatus').textContent = msg; });
+      const tick = slow((full) => stream(head(m.category) + (full || '')));
+      let ans;
+      try {
+        ans = await chat(m.system, m.user, (full) => { streamed = true; if (full) stage = '奇门断作答中'; tick(full); }, (msg) => { stage = msg; });
+      } finally { tick.cancel(); }
+      const u = (LLM.lastUsed && LLM.lastUsed()) || LLM.info();
+      ans = ans ? withDuan(ans, '奇门断', q) : ans;
       _raw = head(m.category) + ((!streamed || !ans) ? (ans || '（无内容）') : ans);
       paint();
-      $('aiStatus').textContent = '完成';
+      stage = '奇门断已完成，等六壬断';
       // 离题检测（Qimen-pwa core/reading.js）：回复几乎不提盘面时提醒，并可照盘再问一次
       const RD = window.QimenReading, oc = RD && RD.offChart ? RD.offChart(ans) : null;
       if (oc && oc.off) { $('aiOffChartText').textContent = RD.OFF_CHART_NOTE; $('aiOffChart').style.display = 'block'; }
-      const u = (LLM.lastUsed && LLM.lastUsed()) || LLM.info();
+      heDui(ans, ctx);
       window._lastAI = { ctx, question: q, answer: ans || '', model: `${u.provider}/${u.model}`, pv: PV };   // 供「存为案例」取用，只认同一张盘、同一问句
       $('aiAnswer').classList.remove('ai-stale');
+      paintCmp();
       const lr = await lrJob;
       if (lr && lr.answer && window._lastAI && window._lastAI.ctx === ctx && window._lastAI.question === q) window._lastAI.lr = { answer: lr.answer, model: lr.model };
       paintCmp();
+      clearInterval(clock); $('aiStatus').textContent = '完成';
     } catch (e) {
+      clearInterval(clock);
       $('aiStatus').textContent = '失败：' + e.message;
       console.error(e);
     } finally { btn.disabled = false; }
@@ -550,6 +609,7 @@
   $('cfgSaveBtn').addEventListener('click', saveCfg);
   $('aiBtn').addEventListener('click', runAI);
   $('aiRetryBtn').addEventListener('click', () => runAI(true));
+  if ($('aiFixBtn')) $('aiFixBtn').addEventListener('click', () => runAI('fix'));
   $('aiRawToggle').addEventListener('click', () => { _showRaw = !_showRaw; paint(); });
   $('cfgProbeBtn').addEventListener('click', async () => {
     const b = $('cfgProbeBtn'), out = $('cfgProbeOut');
@@ -568,12 +628,14 @@
     $('aiOffChart').style.display = 'none';
     $('aiAnswerBar').style.display = 'none';
     if (!a || !a.answer) {
+      heDui('', null);
       _raw = ''; $('aiAnswer').style.display = 'none';
       window._lastAI = null;
       $('aiStatus').textContent = '这一例存档时没有 AI 解读；可按「AI 解读此盘」重新解读。';
       _lr = null; paintLr('', true); if ($('aiCmp')) $('aiCmp').style.display = 'none';
       return;
     }
+    heDui(a.answer, window._chuanrenCtx);
     _raw = `【案例存档的 AI 解读　模型：${a.model || '未记'}　录入于 ${String(rec.createdAt || '').slice(0, 10)}】\n\n` + a.answer;
     _showRaw = false;
     $('aiAnswer').style.display = 'block';

@@ -255,3 +255,14 @@ test('结论行带「各问」：逐问取答案；旧格式没有就不给；�
   assert.equal(p.where, '③卧室');
   assert.equal(CB.parseDuan('【奇门断】所问之事：会发生；在何处：—；应期：午', '奇门断').each, undefined);
 });
+
+test('漏写末行：照「直接回答」抄出结论行；已有末行或没有该节就不补', () => {
+  const parts = [{ no: '一', kind: 'yes' }, { no: '二', kind: 'when' }, { no: '三', kind: 'where' }];
+  const t = '直接回答\n一、②能找到（把握：中）。眼镜被遮盖而非丢失。\n二、12月8日至12月10日（把握：中）。首看……\n三、⑥楼上办公桌（把握：中）。\n\n为什么这样断\n一、别的';
+  const p = CB.parseDuan(CB.deriveDuan(t, '奇门断', parts), '奇门断');
+  assert.deepEqual([p.event, p.where, p.when], ['yes', '⑥楼上办公桌', '12月8日至12月10日']);
+  assert.equal(p.each[0].ans, '②能找到');
+  assert.equal(CB.parseDuan(CB.deriveDuan('## 直接回答\n一、**①找不到**（把握：低）', '奇门断', parts), '奇门断').event, 'no');
+  assert.equal(CB.deriveDuan('【奇门断】所问之事：不定', '奇门断', parts), '');
+  assert.equal(CB.deriveDuan('别的格式', '奇门断', parts), '');
+});
