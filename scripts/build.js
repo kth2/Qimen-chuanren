@@ -18,6 +18,7 @@ const DIST = path.join(ROOT, 'dist');
 const COPY = [
   ['web/index.html', 'index.html'],
   ['web/app.js', 'app.js'],
+  ['web/llmx.js', 'llmx.js'],
   ['web/ai.js', 'ai.js'],
   ['web/cases.js', 'cases.js'],
   ['vendor/qimen-pwa/calendar-ui.js', 'vendor/qimen-pwa/calendar-ui.js'],
@@ -32,6 +33,7 @@ const COPY = [
   ['web/icon-maskable-512.png', 'icon-maskable-512.png'],
   ['core/rules.js', 'core/rules.js'],
   ['core/evalStatus.js', 'core/evalStatus.js'],
+  ['core/loosejson.js', 'core/loosejson.js'],
   ['core/wenju.js', 'core/wenju.js'],
   ['core/chaijie.js', 'core/chaijie.js'],
   ['core/hedui.js', 'core/hedui.js'],

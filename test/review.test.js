@@ -149,3 +149,17 @@ test('复盘带六壬断：提示里附六壬断；断错原句可出自六壬�
   assert.doesNotMatch(RV.prompt(r0, RV.items(r0, { lr: LR })).user, /closer|六壬断/);
   assert.equal(RV.parse(out, r0, RV.items(r0, { lr: LR })).closer, '');   // 没有六壬断不收 closer
 });
+
+test('逐问比对与程序核对：有才写进提示；没答的不补，没有六壬断的记「实况没说」；汇总只数有定论的', () => {
+  const r = rec(), list = RV.items(r, CHART, LR);
+  const parts = [{ no: '一', ask: '能赚吗', options: [], kind: '是非' }, { no: '二', ask: '何时', options: [{ no: 'A', text: '本周' }], kind: '时间' }];
+  const opts = { parts, wrong: [{ sign: '开门', saidName: '兑七', realName: '乾六' }] };
+  const u = RV.prompt(r, list, opts).user;
+  assert.match(u, /【分问】\n- 一、能赚吗\n- 二、何时　选项：A本周/);
+  assert.match(u, /说开门在兑七宫，盘上在乾六宫/);
+  assert.ok(!/【分问】|程序核对|"asks"/.test(RV.prompt(r, list).user));
+  const p = RV.parse(JSON.stringify({ verdict: 'derivable', correction: 'x', asks: [{ no: '一', qimen: 'wrong', liuren: 'right', actual: '亏了' }, { no: '九', qimen: 'right' }] }), r, list, opts);
+  assert.deepEqual(p.asks, [{ no: '一', kind: '是非', ask: '能赚吗', qimen: 'wrong', liuren: 'unknown', actual: '亏了' }]);
+  const s = RV.summarize([RV.apply(r, p, {})]);
+  assert.deepEqual(s.asks, { qimen: { n: 1, right: 0, half: 0 }, liuren: { n: 0, right: 0, half: 0 } });
+});

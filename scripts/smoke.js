@@ -313,6 +313,8 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   fb.querySelector('input[value="happened"]').checked = true;
   fb.querySelector('button[data-act="archive"]').click();
   for (let i = 0; i < 60 && /待回填 1/.test(d.getElementById('caseCountTag').textContent); i++) await sleep(50);
+  // 归档不等 AI：判读在后台做
+  for (let i = 0; i < 60 && !(await w.ChuanRenCases.store.list()).some((r) => r.feedback && r.feedback.labels); i++) await sleep(50);
   assert(w._labelCalls === 1 && !/生门|规则|结论/.test(w._labelSeen), '标注员没调用，或看到了盘与断语');
   assert(/共 1 条，待回填 0/.test(d.getElementById('caseCountTag').textContent), '归档失败：' + d.getElementById('caseCountTag').textContent);
   d.querySelector('#caseTabSeg button[data-tab="stats"]').click();
@@ -412,6 +414,43 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     await w.ChuanRenCases.store.remove(r2.id); await w.ChuanRenCases.store.remove(r3.id); await w.ChuanRenCases.refresh();
     d.querySelector('#caseTabSeg button[data-tab="stats"]').click(); }
   console.log('✓ AI 盲标代填：与时间无关不计应期、方位与失物几项、手填优先、旧案例补判');
+  // 后台判读：AI 卡住时归档照样立刻完成；等的时候改了实况，旧判读作废、用新实况重判；手改过的三项不被盖掉；格式坏了自动重问一次
+  { const S = w.ChuanRenCases.store, recs = await S.list(), r0 = recs[0], nn = JSON.parse(JSON.stringify(r0));
+    nn.id = r0.id + 'Q'; nn.question = '包裹会到吗'; nn.feedback = null; await S.save(nn);
+    w.eval(`window._bgOrig = LLM.chat; window._gate = []; window._seenU = []; LLM.chat = (s, u, a, b) => /标注员/.test(s)
+      ? new Promise((res) => { window._seenU.push(u); window._gate.push(res); }) : window._bgOrig(s, u, a, b);`);
+    const good = (h) => '{"isYesNo":true,"event":"包裹到","want":"hope","happened":"' + h + '","timed":true,}';   // 尾逗号照收
+    const waitN = async (n) => { for (let i = 0; i < 60 && w._gate.length < n; i++) await sleep(20); assert(w._gate.length === n, '标注员调用次数不对：' + w._gate.length); };
+    d.querySelector('#caseTabSeg button[data-tab="open"]').click(); await w.ChuanRenCases.refresh();
+    let b = d.querySelector(`.fb[data-id="${nn.id}"]`);
+    b.querySelector('[data-k="note"]').value = '没到'; b.querySelector('input[value="happened"]').checked = true;
+    b.querySelector('button[data-act="archive"]').click();
+    await waitN(1);
+    assert((await S.get(nn.id)).feedback.archived && !d.querySelector(`.fb[data-id="${nn.id}"]`), 'AI 没回时归档未完成');
+    assert(/AI 判读中，还有 1 条/.test(d.getElementById('caseJobTag').textContent), '没显示后台判读');
+    d.querySelector('#caseTabSeg button[data-tab="done"]').click();
+    b = d.querySelector(`.fb[data-id="${nn.id}"]`);
+    assert(/AI 判读中/.test(b.querySelector('.lab').textContent), '卡片没显示判读中');
+    b.querySelector('[data-k="note"]').value = '更正：到了'; b.querySelector('button[data-act="archive"]').click();
+    for (let i = 0; i < 60 && (await S.get(nn.id)).feedback.note !== '更正：到了'; i++) await sleep(20);
+    await sleep(50); w._gate[0](good('no'));
+    await waitN(2);
+    assert(!(await S.get(nn.id)).feedback.labels && /更正：到了/.test(w._seenU[1]), '旧实况的判读没作废');
+    w._gate[1]('{"isYesNo":true,"want":"ho');
+    await waitN(3);
+    assert(/上一次的回答不能用：回答没写完/.test(w._seenU[2]), '格式坏了没重问');
+    // 正在写字的卡片：判读回来不冲掉没存的字
+    d.querySelector(`.fb[data-id="${nn.id}"] [data-k="note"]`).value = '更正：到了，还没写完';
+    w._gate[2](good('yes'));
+    for (let i = 0; i < 60 && !(await S.get(nn.id)).feedback.labels; i++) await sleep(20);
+    await sleep(50);
+    const f = (await S.get(nn.id)).feedback, b2 = d.querySelector(`.fb[data-id="${nn.id}"]`);
+    assert(f.labels.happened === 'yes' && f.aiFill, '重判未存');
+    assert(b2.querySelector('[data-k="note"]').value === '更正：到了，还没写完' && /发生了/.test(b2.querySelector('.lab').textContent), '判读回来冲掉了没存的字，或没更新判读栏');
+    assert(!d.getElementById('caseJobTag').textContent, '后台判读做完仍显示进行中');
+    w.eval('LLM.chat = window._bgOrig'); await S.remove(nn.id); await w.ChuanRenCases.refresh();
+    d.querySelector('#caseTabSeg button[data-tab="stats"]').click();
+    console.log('✓ 后台判读：归档不等 AI，改实况重判，格式坏了自动重问，不冲掉没存的字'); }
   // 离题检测与问法提示
   assert(w.QimenReading.offChart('石头是自然界中的矿物集合体，建议寻求专业的心理健康顾问的建议。').off === true, '离题回复未判出');
   assert(w.QimenReading.offChart('用神生门落艮八宫，乘天任、值符，旺相不空；日干落震三宫。').off === false, '照盘回复误判离题');
