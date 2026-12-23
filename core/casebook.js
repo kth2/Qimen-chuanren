@@ -212,12 +212,13 @@
       ].join('\n'),
     };
   }
+  const looseJson = (t) => (typeof module === 'object' && module.exports ? require('./loosejson.js') : self.ChuanRenLooseJson).parse(t);
   /** 解析标注。前三项不合法整条作废；timed、dir 与失物行人几项不合法只丢那一项（记成看不出），不连累前三项。
    *  返回 labels（是非题三项）与 fill（AI 代填：题目与时间有无关系、方位、物在／找回／人归／平安、在哪里） */
   function parseLabel(text, opts) {
-    const raw = String(text || ''), s = raw.indexOf('{'), e = raw.lastIndexOf('}');
-    if (s < 0 || e <= s) return { ok: false, error: '未找到 JSON' };
-    let o; try { o = JSON.parse(raw.slice(s, e + 1)); } catch (err) { return { ok: false, error: 'JSON 解析失败' }; }
+    const j = looseJson(text);
+    if (!j.ok) return { ok: false, error: j.error };
+    const o = j.value;
     if (typeof o.isYesNo !== 'boolean') return { ok: false, error: 'isYesNo 不合法' };
     if (!['hope', 'fear', '?'].includes(o.want)) return { ok: false, error: 'want 不合法：' + o.want };
     if (!['yes', 'no', 'partial', '?'].includes(o.happened)) return { ok: false, error: 'happened 不合法：' + o.happened };

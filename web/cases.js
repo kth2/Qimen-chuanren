@@ -50,7 +50,7 @@
     cache = await store.list();
     const open = cache.filter((c) => !(c.feedback && c.feedback.archived)).length;
     $('caseCountTag').textContent = `共 ${cache.length} 条，待回填 ${open}` + (store.persistent ? '' : '　⚠ 本机不能持久保存（隐私模式？），关掉就没了');
-    render();
+    render(); paintJobs();
   }
 
   /* ---------- 存 ---------- */
@@ -108,6 +108,7 @@
       : tm === true ? `<div class="muted">问以后才见分晓之事 ${tmSrc}：实际应期计入应期账本</div>` : '';
     const sel = (k, opts, cur) => `<select data-lab="${k}">${opts.map(([v, t]) => `<option value="${v}"${cur === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
     return `<div class="lab">自动判读：${head} <span class="muted">${by}</span>${tmTxt}
+      <div class="muted" data-job="label:${esc(c.id)}">${esc(jobText('label:' + c.id))}</div>
       <details class="lab-edit"><summary class="muted">判读不对？改一下</summary>
         ${sel('type', [['yesno', '是非题'], ['other', '非是非题']], l ? l.type : 'yesno')}
         ${sel('want', [['hope', '盼它发生'], ['fear', '怕它发生'], ['?', '看不出']], l ? l.want : (c.framing === 'adverse' ? 'fear' : 'hope'))}
@@ -187,50 +188,143 @@
       labels: keepLabels ? o.labels : null, aiFill: keepLabels ? (o.aiFill || null) : null, timedSet: keepLabels ? (o.timedSet || '') : '', archived: true, s8: readS8(box, o.s8) });
   }
 
-  /** AI 标注员：只看问句与实况，判是非题、盼怕、是否发生，并判题目与时间有无关系、代填实况里明说的方位与失物行人几项。
-   *  失败不阻断归档，只是这条暂不计分。mode＝'extra'：三项已有（可能是你手改的），只补题型与代填，不动三项 */
-  async function autoLabel(c, tag, mode) {
-    if (typeof LLM === 'undefined') { tag('AI 未设置，判读请在「判读不对？改一下」里手填'); return false; }
-    tag('AI 判读中（只看问句与实况）…');
-    try {
-      const dom = window.LiurenShadow2 ? window.LiurenShadow2.domainOf(c) : (c.input || {}).domain;
-      const pr = CB.labelPrompt(c.question, c.feedback.note, { domain: dom, askDate: (c.input || {}).date });
-      const p = CB.parseLabel(await LLM.chat(pr.system, pr.user, null, (m) => tag(m)), { domain: dom });
-      if (!p.ok) { tag('判读失败：' + p.error + '，可按「请 AI 重新判读」或手填'); return false; }
-      const u = (LLM.lastUsed && LLM.lastUsed()) || LLM.info();
-      const stamp = { by: 'ai', model: u ? `${u.provider}/${u.model}` : '', at: new Date().toISOString() };
-      if (mode !== 'extra') c.feedback.labels = Object.assign(p.labels, stamp);
-      // 应期：AI 读到的日期要对得上日历与实况原文才收（CB.resolveDate）；对不上的只记原样与缘由
-      const yq = CB.resolveDate(p.fill.yqRaw, c.feedback.note, (c.input || {}).date, pillarsOf);
-      if (yq && yq.date) Object.assign(p.fill, { date: yq.date, dayZhi: yq.dayZhi, dateHow: yq.how });
-      else if (yq && yq.reject) p.fill.dateReject = yq.reject;
-      c.feedback.aiFill = Object.assign(p.fill, { v: CB.FILL_V }, stamp);
-      await store.save(c);
-      tag('');
-      return true;
-    } catch (e) { tag('判读失败：' + (e.message || e) + '；可稍后按「请 AI 重新判读」'); return false; }
+  /* ---------- 后台 AI ----------
+   * 归档只管存，马上回来；判读与复盘排在后台做，做完只换那张卡片上的判读／复盘栏，不重画整页（免得冲掉正在写的字）。
+   * 写回时一律重读存档再改，并逐笔排队，两件同时做完也不会互相盖掉。 */
+  const jobs = new Map();   // 'label:id'／'review:id' → { state: wait｜run｜fail, msg, n, t0 }
+  const jobText = (k) => { const j = jobs.get(k); if (!j) return ''; return j.state === 'run' ? `${j.msg}${j.n ? `（已收 ${j.n} 字）` : ''} ${Math.round((Date.now() - j.t0) / 1000)} 秒` : j.msg; };
+  const cardOf = (id) => [...document.querySelectorAll('.case-card')].find((e) => e.dataset.id === String(id));
+  function paintJobs() {
+    for (const el of document.querySelectorAll('[data-job]')) { const t = jobText(el.dataset.job); if (el.textContent !== t) el.textContent = t; }
+    const live = [...jobs].filter(([k, j]) => k.startsWith('label:') && j.state !== 'fail').length;
+    const e = $('caseJobTag'); if (e) e.textContent = live ? `　AI 判读中，还有 ${live} 条（可继续回填别的）` : '';
+  }
+  let ticking = 0;
+  function setJob(k, o) {
+    if (o) jobs.set(k, Object.assign({ state: 'run', msg: '', n: 0, t0: Date.now() }, jobs.get(k), o)); else jobs.delete(k);
+    const on = [...jobs.values()].some((j) => j.state === 'run');
+    if (on && !ticking) ticking = setInterval(paintJobs, 1000);
+    if (!on && ticking) { clearInterval(ticking); ticking = 0; }
+    paintJobs();
+  }
+  /** 调一次 AI 并解析；格式不对自动重问一次，说明上次错在哪 */
+  async function askJson(key, pr, parse, short) {
+    let p, user = pr.user;
+    for (let k = 0; k < 2; k++) {
+      const out = await window.ChuanRenLLM.chat(pr.system, user, (t) => { const j = jobs.get(key); if (j) j.n = String(t || '').length; }, (m) => setJob(key, { msg: m, n: 0 }), { short });
+      const model = window.ChuanRenLLM.used();
+      p = Object.assign(parse(out), { model });
+      if (p.ok) return p;
+      user = pr.user + `\n\n（上一次的回答不能用：${p.error}。请只输出一个完整、合法的 JSON，字串里的引号写成「」。）`;
+      if (!k) setJob(key, { msg: `回答格式不对（${p.error}），自动重问一次…`, n: 0 });
+    }
+    return p;
+  }
+  let writing = Promise.resolve();
+  /** 重读 → 改 → 存；fn 回 null 就不存。回存下的案例，没存回 null */
+  function mutate(id, fn) {
+    const run = writing.then(async () => {
+      const cur = await store.get(id); if (!cur) return null;
+      const next = fn(cur); if (!next) return null;
+      await store.save(next);
+      const i = cache.findIndex((x) => x.id === id); if (i >= 0) cache[i] = next;
+      return next;
+    });
+    writing = run.catch(() => {});
+    return run;
+  }
+  /** 存档变了：换掉那张卡片。表单有没存的字就只换判读栏与复盘栏 */
+  function patchCard(c) {
+    const card = cardOf(c.id); if (!card) return;
+    const f = c.feedback || {}, q = (k) => card.querySelector(k), note = q('[data-k="note"]'), date = q('[data-k="date"]');
+    const clean = !card.contains(document.activeElement) && note && note.value.trim() === String(f.note || '').trim() && date.value === (f.actualDate || '');
+    const t = document.createElement('div');
+    t.innerHTML = caseCard(c);
+    const fresh = t.firstElementChild;
+    if (clean) { fresh.open = card.open; card.replaceWith(fresh); }
+    else for (const k of ['.lab', '.rv']) { const a = q(k), b = fresh.querySelector(k); if (a && b) a.replaceWith(b); }
+    paintJobs();
   }
 
-  /** 旧案例补判：逐条补上缺的判读（缺三项的全判；三项已有的只补题型与代填，不动你改过的三项） */
+  /** AI 标注员：只看问句与实况，判是非题、盼怕、是否发生，并判题目与时间有无关系、代填实况里明说的方位与失物行人几项。
+   *  失败不影响已归档的实况，只是这条暂不计分。mode＝'extra'：三项已有（可能是你手改的），只补题型与代填，不动三项 */
+  async function autoLabel(c, mode) {
+    const key = 'label:' + c.id, note = String(c.feedback.note || '').trim(), was = JSON.stringify(c.feedback.labels || null);
+    const fail = (t) => { setJob(key, { state: 'fail', msg: t }); return false; };
+    if (typeof LLM === 'undefined') return fail('AI 未设置，判读请在「判读不对？改一下」里手填');
+    setJob(key, { state: 'run', msg: 'AI 判读中（只看问句与实况）…', n: 0, t0: Date.now() });
+    try {
+      const dom = window.LiurenShadow2 ? window.LiurenShadow2.domainOf(c) : (c.input || {}).domain;
+      const pr = CB.labelPrompt(c.question, note, { domain: dom, askDate: (c.input || {}).date });
+      const p = await askJson(key, pr, (t) => CB.parseLabel(t, { domain: dom }), true);
+      if (!p.ok) return fail('判读失败：' + p.error + '，可按「请 AI 重新判读」或手填');
+      const stamp = { by: 'ai', model: p.model, at: new Date().toISOString() };
+      // 应期：AI 读到的日期要对得上日历与实况原文才收（CB.resolveDate）；对不上的只记原样与缘由
+      const yq = CB.resolveDate(p.fill.yqRaw, note, (c.input || {}).date, pillarsOf);
+      if (yq && yq.date) Object.assign(p.fill, { date: yq.date, dayZhi: yq.dayZhi, dateHow: yq.how });
+      else if (yq && yq.reject) p.fill.dateReject = yq.reject;
+      const saved = await mutate(c.id, (cur) => {
+        // 等 AI 时实况又改了：这份判读作废（改实况时会另排一次）
+        if (!cur.feedback || String(cur.feedback.note || '').trim() !== note) return null;
+        // 等 AI 时你手改了三项：以你的为准，只收代填
+        if (mode !== 'extra' && JSON.stringify(cur.feedback.labels || null) === was) cur.feedback.labels = Object.assign(p.labels, stamp);
+        cur.feedback.aiFill = Object.assign(p.fill, { v: CB.FILL_V }, stamp);
+        return cur;
+      });
+      setJob(key, null);
+      if (saved) patchCard(saved);
+      return !!saved;
+    } catch (e) { return fail('判读失败：' + (e.message || e) + '；实况已存好，可稍后按「请 AI 重新判读」'); }
+  }
+  /** 归档后的判读一条一条排队，不抢同一个额度；同一条再归档，用最新的实况重排 */
+  const queue = []; let pumping = false;
+  function queueLabel(id, mode) {
+    const old = queue.findIndex((x) => x.id === id); if (old >= 0) queue.splice(old, 1);
+    queue.push({ id, mode });
+    const j = jobs.get('label:' + id);
+    if (!j || j.state !== 'run') setJob('label:' + id, { state: 'wait', msg: '排队等 AI 判读…', n: 0 });
+    pump();
+  }
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      while (queue.length) {
+        const { id, mode } = queue.shift(), c = await store.get(id);
+        const need = c && (mode || CB.needsLabel(c));
+        if (need) await autoLabel(c, need); else setJob('label:' + id, null);
+        if (queue.some((x) => x.id === id)) setJob('label:' + id, { state: 'wait', msg: '排队等 AI 判读…', n: 0 });
+      }
+    } finally { pumping = false; }
+    if (tab === 'stats' && !fillRun) render();
+  }
+
+  /** 旧案例补判：补上缺的判读（缺三项的全判；三项已有的只补题型与代填，不动你改过的三项）。同时做两条 */
   let fillRun = null, fillMsg = '';
-  async function backfill(btn, out) {
+  async function backfill(btn) {
+    const out = () => document.getElementById('fillOut'), say = (t) => { fillMsg = t; if (out()) out().textContent = t; };
     if (fillRun) { fillRun.stop = true; btn.textContent = '停止中…'; return; }
-    const todo = cache.filter((c) => CB.needsLabel(c));
-    if (!todo.length) { out.textContent = '都已判读'; return; }
+    const todo = cache.filter((c) => CB.needsLabel(c) && !['wait', 'run'].includes((jobs.get('label:' + c.id) || {}).state));
+    if (!todo.length) { say('都已判读，或正在后台判读'); return; }
     fillRun = { stop: false };
     btn.textContent = '停止';
-    let ok = 0, bad = 0;
-    for (const c of todo) {
-      if (fillRun.stop) break;
-      out.textContent = `补判 ${ok + bad + 1}／${todo.length}…`;
-      const r = await autoLabel(c, () => {}, CB.needsLabel(c) === 'all' ? 'all' : 'extra');
-      if (r) ok++; else bad++;
-      if (bad >= 3 && !ok) break;   // 一开始就连败三条，多半是 AI 没设好或超额，先停
-    }
-    const stopped = fillRun.stop;
+    let ok = 0, bad = 0, row = 0, i = 0;
+    const t0 = Date.now(), total = todo.length;
+    const show = () => { const n = ok + bad, left = n >= 2 ? Math.ceil((Date.now() - t0) / n * (total - n) / 60000) : 0; say(`补判 ${n}／${total}${bad ? `，失败 ${bad}` : ''}${left ? `，约还要 ${left} 分钟` : ''}…`); };
+    show();
+    const lane = async () => {
+      while (i < total && !fillRun.stop) {
+        const c = todo[i++];
+        if (await autoLabel(c, CB.needsLabel(c) === 'all' ? 'all' : 'extra')) { ok++; row = 0; } else { bad++; row++; }
+        if (row >= 3) fillRun.stop = 'bad';   // 连败三条，多半是 AI 没设好或超额，先停，别白等
+        show();
+      }
+    };
+    await Promise.all([lane(), lane()]);
+    const why = fillRun.stop;
     fillRun = null;
-    fillMsg = `补判完：成功 ${ok}，失败 ${bad}${stopped ? '（已停）' : ''}${bad ? '。失败的多半是 AI 一时没回或超额，稍后再按一次即可' : ''}`;
-    await refresh();
+    fillMsg = `补判完：成功 ${ok}，失败 ${bad}${why === 'bad' ? '（连败三条，先停了）' : why ? '（已停）' : ''}${bad ? '。失败的多半是 AI 一时没回或超额，稍后再按一次即可' : ''}`;
+    if (tab === 'stats') await refresh(); else cache = await store.list();
   }
 
   /* ---------- AI 复盘 ----------
@@ -275,7 +369,7 @@
           lr.push({ id: 'tl-he', text: '六壬推理·合看：' + tl.heKan.map((it) => it.text + tag(it)).join(' ') });
         } catch (e) { /* 推理段算不出不挡复盘 */ }
       }
-      return { text, lr };
+      return { text, lr, pan };
     } catch (e) { console.warn('[复盘] 重排盘失败：', e.message); return null; }
   }
 
@@ -291,6 +385,8 @@
       body = `<div class="rv-box ${rv.verdict === 'not_derivable' ? 'rv-no' : ''}">
         ${stale ? '<div class="rv-warn">⚠ 这份复盘依据的是改动前的实况，可再按一次「AI 复盘」。</div>' : ''}
         ${(rv.misreads || []).length ? `<div><b>断错分析</b>${rv.closer ? `<div class="muted">两份断语：<b>${esc(RV.CLOSER_LABEL[rv.closer] || rv.closer)}</b></div>` : ''}${rv.misreads.map((m) => `<div class="rv-item">· ${m.side === 'liuren' ? '<span class="muted">〔六壬断〕</span>' : ''}断言：「${esc(m.claim)}」<br>　实际：${esc(m.actual || '—')}${m.why ? `<br>　读偏在：${esc(m.why)}` : ''}${m.basedOn ? `<br>　<span class="muted">依据：${esc(RV.category(m.basedOn))}（${esc(m.basedOn)}）</span>` : ''}</div>`).join('')}</div>` : ''}
+        ${(rv.wrong || []).length ? `<div class="rv-warn">⚠ 解读当时看错盘：${rv.wrong.map((x) => `说${esc(x.sign)}在${esc(x.saidName)}宫，盘上在${esc(x.realName)}宫`).join('；')}（程序核对，非 AI）</div>` : ''}
+        ${(rv.asks || []).length ? `<div style="margin-top:4px;"><b>逐问对错</b>${rv.asks.map((a) => `<div class="rv-item">· ${esc(a.no)}、${esc(a.ask)}<br>　奇门 ${esc(RV.MARK_LABEL[a.qimen])}${c.aiLr ? `，六壬 ${esc(RV.MARK_LABEL[a.liuren])}` : ''}${a.actual ? `；实际：${esc(a.actual)}` : ''}</div>`).join('')}</div>` : ''}
         <div style="margin-top:4px;"><b>当时该怎么断</b> <span class="muted">（${esc(VERDICT_LABEL[rv.verdict] || rv.verdict)}）</span>
           <div class="rv-item" style="white-space:pre-wrap;">${rv.verdict === 'not_derivable' ? esc(rv.whyNotDerivable || '') + '<br><span class="muted">—— 这是允许且重要的答案：强行圆说比承认断不出更有害。</span>' : esc(rv.correction || '')}</div></div>
         ${(rv.misweighted || []).length ? `<div style="margin-top:4px;"><b>偏差所在</b>${rv.misweighted.map((m) => `<div class="rv-item">· ${esc(RV.category(m.itemId))}（${esc(m.itemId)}）${esc(HOW_LABEL[m.how] || m.how)}——${esc(m.why)}</div>`).join('')}</div>` : ''}
@@ -301,34 +397,36 @@
     }
     return `<div class="rv">
       <div><b>规则对错</b>（按实况算，非 AI）：${rcLine}</div>
-      <button class="btn" data-act="review" style="padding:4px 12px;font-size:13px;background:#8a6d3b;margin-top:4px;">🤖 AI 复盘：哪里断错、当时该怎么断</button>
-      <span class="muted" data-k="rvtag"></span>
+      <button class="btn" data-act="review"${(jobs.get('review:' + c.id) || {}).state === 'run' ? ' disabled' : ''} style="padding:4px 12px;font-size:13px;background:#8a6d3b;margin-top:4px;">🤖 AI 复盘：哪里断错、当时该怎么断</button>
+      <span class="muted" data-k="rvtag" data-job="review:${esc(c.id)}">${esc(jobText('review:' + c.id))}</span>
       <div class="muted" style="font-size:11px;">要先写好 ① 实际发生了什么并归档。只许用当时盘上已有的条目；断不出就如实说断不出。结果存进本案例，不动计分。</div>
       ${body}</div>`;
   }
 
-  async function runReview(c, box) {
-    const tag = (t) => { const e = box.querySelector('[data-k="rvtag"]'); if (e) e.textContent = t; };
-    if (!c.feedback || !c.feedback.archived) { tag('请先回填并归档'); return; }
-    if (!String(c.feedback.note || '').trim()) { tag('请先写好 ① 实际发生了什么，按「更新」后再复盘——复盘全靠这段'); return; }
-    if (typeof LLM === 'undefined') { tag('AI 模块未载入'); return; }
-    const btn = box.querySelector('button[data-act="review"]'); if (btn) btn.disabled = true;
-    tag('复盘中…');
+  async function runReview(c) {
+    const key = 'review:' + c.id, fail = (t) => { setJob(key, { state: 'fail', msg: t }); };
+    if ((jobs.get(key) || {}).state === 'run') return;
+    if (!c.feedback || !c.feedback.archived) { fail('请先回填并归档'); return; }
+    const note = c.feedback.note;
+    if (!String(note || '').trim()) { fail('请先写好 ① 实际发生了什么，按「更新」后再复盘——复盘全靠这段'); return; }
+    if (typeof LLM === 'undefined') { fail('AI 模块未载入'); return; }
+    setJob(key, { state: 'run', msg: '复盘中…', n: 0, t0: Date.now() });
+    const btn = () => { const e = cardOf(c.id); return e && e.querySelector('button[data-act="review"]'); };
+    if (btn()) btn().disabled = true;
     try {
       const rb = rebuild(c);
       const list = RV.items(c, rb ? rb.text : '', rb ? rb.lr : []);
-      const pr = RV.prompt(c, list);
-      const out = await LLM.chat(pr.system, pr.user, null, (m) => tag(m));
-      const p = RV.parse(out, c, list);
-      if (!p.ok) { tag('解析失败：' + p.error + '，可再试一次'); return; }
-      const u = (LLM.lastUsed && LLM.lastUsed()) || LLM.info();
-      const cur = (await store.get(c.id)) || c;
-      const at = new Date().toISOString();
-      await store.save(RV.apply(cur, p, { at, model: u ? `${u.provider}/${u.model}` : '', basedOnActual: c.feedback.note, noChart: !rb, dropped: p.dropped.length }));
-      openId = c.id;
-      await refresh();
-    } catch (e) { tag('复盘失败：' + (e.message || e)); }
-    finally { if (btn) btn.disabled = false; }
+      // 问了几件的逐件比对；解读把门、星落宫说错的由程序查出，不靠 AI 去找
+      const parts = window.ChuanRenWenJu ? window.ChuanRenWenJu.split(c.question).parts : [];
+      const wrong = rb && window.ChuanRenHeDui && c.ai ? window.ChuanRenHeDui.check(c.ai.answer, rb.pan) : [];
+      const opts = { parts: parts.length > 1 ? parts : [], wrong };
+      const p = await askJson(key, RV.prompt(c, list, opts), (t) => RV.parse(t, c, list, opts), false);
+      if (!p.ok) { fail('AI 两次都没答成可用的格式：' + p.error + '，可稍后再试'); return; }
+      const saved = await mutate(c.id, (cur) => RV.apply(cur, p, { at: new Date().toISOString(), model: p.model, basedOnActual: note, noChart: !rb, dropped: p.dropped.length, wrong }));
+      setJob(key, null);
+      if (saved) patchCard(saved);
+    } catch (e) { fail('复盘失败：' + (e.message || e)); }
+    finally { if (btn()) btn().disabled = false; }
   }
 
   function reviewSummaryHtml() {
@@ -339,6 +437,7 @@
     return `<h4 style="margin:12px 0 4px;">复盘汇总（${sm.n} 例）</h4>
       <p>当时盘面：可断出 ${sm.verdict.derivable}、部分可断 ${sm.verdict.partly_derivable}、<b>断不出 ${sm.verdict.not_derivable}</b>
         <span class="muted">（断不出多，说明是盘本身没给信息，不是读错）</span></p>
+      ${sm.asks.qimen.n ? `<p>一题多问的，逐问对错：奇门 ${sm.asks.qimen.n} 问对 ${sm.asks.qimen.right}、半对 ${sm.asks.qimen.half}${sm.asks.liuren.n ? `；六壬 ${sm.asks.liuren.n} 问对 ${sm.asks.liuren.right}、半对 ${sm.asks.liuren.half}` : ''} <span class="muted">（AI 比对，只作参考，不进计分）</span></p>` : ''}
       <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:13px;">
         <div><b>断错最常挂在</b>${list(sm.misreadBy)}</div>
         <div><b>最常读偏的条目</b>${list(sm.misweighted)}</div>
@@ -476,7 +575,7 @@
       应验分 <b>${s.aiHit.avg == null ? '—' : (s.aiHit.avg * 100).toFixed(1) + '%'}</b> <span class="muted">（完全 1、部分 0.5，同奇门 app）</span></p>`;
     h += `<p>已归档 ${s.archived} 条（去重后），其中可计分的是非题 ${s.yesno} 题：如愿 ${s.pos}、不如愿 ${s.neg}。${s.unlabeled ? `<br><span class="muted">还有 ${s.unlabeled} 条没判读（AI 未设置或判读失败），暂不进规则计分。</span>` : ''}<br>${nextTxt}。</p>`;
     if (s.pending) h += `<p class="fill-box">有 ${s.pending} 条旧案例还没让 AI 判「题目与时间有无关系」、代填应期日期、方位与失物行人几项（AI 只看问句与实况；你手填过的不动）。
-      <button class="btn" id="fillBtn" style="padding:2px 10px;font-size:12px;">补判这 ${s.pending} 条</button> <span class="muted" id="fillOut">${esc(fillMsg)}</span></p>`;
+      <button class="btn" id="fillBtn" style="padding:2px 10px;font-size:12px;">${fillRun ? '停止' : `补判这 ${s.pending} 条`}</button> <span class="muted" id="fillOut">${esc(fillMsg)}</span></p>`;
     else if (fillMsg) h += `<p class="fill-box muted" id="fillOut">${esc(fillMsg)}</p>`;
     if (s.conflicts) h += `<p class="fill-box">有 ${s.conflicts} 条手填的实际应期与实况里写的日期不同（多半是把回填那天当成了应期）。在「已归档」里找标 ⚠ 的几条核一下。</p>`;
     h += `<div class="tbl-wrap"><table class="rule-table acc-table"><thead><tr><th>判断</th><th>题数</th><th>平衡准确率</th><th>准确率</th><th>同题对比<br><span class="muted" style="font-weight:normal;">规则对／AI 对</span></th><th>判定</th></tr></thead><tbody>`;
@@ -565,7 +664,7 @@
   $('caseImportInput').addEventListener('change', (e) => { if (e.target.files[0]) importCases(e.target.files[0]); e.target.value = ''; });
   $('caseBody').addEventListener('click', async (e) => {
     const fb0 = e.target.closest('#fillBtn');
-    if (fb0) { await backfill(fb0, document.getElementById('fillOut')); return; }
+    if (fb0) { await backfill(fb0); return; }
     const ld = e.target.closest('button[data-load]');
     if (ld) {
       const c = cache.find((x) => x.id === ld.dataset.load);
@@ -583,18 +682,19 @@
     const btn = e.target.closest('button[data-act]'); if (!btn) return;
     const box = btn.closest('.fb'), c = cache.find((x) => x.id === box.dataset.id); if (!c) return;
     if (btn.dataset.act === 'del') { if (confirm('删除这条案例？')) { await store.remove(c.id); await refresh(); } return; }
-    if (btn.dataset.act === 'review') { await runReview(c, box); return; }
+    if (btn.dataset.act === 'review') { await runReview(c); return; }
     const tag = (t) => { const e = box.querySelector('[data-k="fbtag"]'); if (e) e.textContent = t; };
     openId = c.id;
     if (btn.dataset.act === 'label-save') {
       const v = (k) => box.querySelector(`[data-lab="${k}"]`).value;
       c.feedback.labels = { type: v('type'), want: v('want'), happened: v('happened'), by: 'manual', at: new Date().toISOString() };
       c.feedback.timedSet = v('timed');
+      if ((jobs.get('label:' + c.id) || {}).state === 'fail') setJob('label:' + c.id, null);
       c.updatedAt = new Date().toISOString();
       try { await store.save(c); await refresh(); } catch (err) { alert(err.message); }
       return;
     }
-    if (btn.dataset.act === 'relabel') { await autoLabel(c, tag); await refresh(); return; }
+    if (btn.dataset.act === 'relabel') { queueLabel(c.id, 'all'); return; }
     // 归档／更新
     const fb = readForm(box, c.feedback);
     if (!fb.note) { tag('请先写 ① 实际发生了什么'); return; }
@@ -610,9 +710,8 @@
     }
     c.feedback = fb; c.updatedAt = new Date().toISOString();
     try { await store.save(c); } catch (err) { alert(err.message); return; }
-    const need = CB.needsLabel(c);
-    if (need) await autoLabel(c, tag, need);
     await refresh();
+    if (CB.needsLabel(c)) queueLabel(c.id, '');
   });
 
   /** 从别处（复盘心得）打开某一例：切到所在分页、展开、滚过去 */

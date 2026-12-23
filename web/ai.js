@@ -346,27 +346,7 @@
       evidence: ev.runOut && ev.runOut.evidence ? ev.runOut : null };
   }
 
-  /* ---------- 省等待（kt 2026-12-23） ----------
-   * llm.js 每个模型繁忙时重试 3 次才换备用；两份断语同时跑，主选一忙就要白等几轮。
-   * 有备用时：只重试 1 次就换；十分钟内碰过繁忙的，不重试，直接换。先后次序仍照用户所设（主选在前）。
-   * 没有备用时照用户所设的次数。llm.js 是奇门 app 共用的，不改它：只在它读设置的那一刻换上重试次数，随即还原
-   *（chat 一开头就同步读完设置，中间没有 await，不会让别处读到临时值）。 */
-  let _busyAt = 0;
-  function chat(system, user, onToken, onStatus) {
-    const cfg = LLM.getCfg ? LLM.getCfg() : null;
-    const p = cfg && (cfg.provider || 'gemini'), fb = cfg && cfg.fallbackProvider;
-    const hasFb = !!cfg && ((p === 'gemini' && cfg.geminiFallbackModel) || (p === 'custom' && cfg.customFallbackModel)
-      || (fb && fb !== p && fb !== 'none' && (fb === 'gemini' ? cfg.geminiKey : fb === 'custom' ? cfg.customUrl : true)));
-    const say = (t) => { if (/过载|受限|改用备用/.test(t)) _busyAt = Date.now(); if (onStatus) onStatus(t); };
-    if (!hasFb || !LLM.saveCfg) return LLM.chat(system, user, onToken, say);
-    const own = cfg.maxRetries === '' || cfg.maxRetries == null ? 3 : Number(cfg.maxRetries);
-    const want = Math.min(own, Date.now() - _busyAt < 600000 ? 0 : 1);
-    const KEY = 'qm_llm_cfg', old = localStorage.getItem(KEY);
-    try {
-      LLM.saveCfg(Object.assign({}, cfg, { maxRetries: want }));
-      return LLM.chat(system, user, onToken, say);
-    } finally { if (old == null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, old); }
-  }
+  const chat = (...a) => window.ChuanRenLLM.chat(...a);   // 少重试、快换备用：web/llmx.js
   /** 逐字显示合并到每 120 毫秒一次；cancel() 之后不再画（免得迟到的一笔盖掉排好版的） */
   function slow(fn) {
     let t = 0, last = null;
@@ -598,7 +578,7 @@
     const CD = window.LiurenCiDian;
     const cards = CD ? CD.find(line).map((h) => CD.BY_ID[h.id]).map((t) => `· ${t.title}：${t.bai}（原文：「${t.yuan}」${t.src}）`).join('\n') : '';
     const user = `【学生点的这一条】${line}\n【问句】${q}\n` + (cards ? `【术语卡】\n${cards}\n` : '') + '\n【本盘全文（奇门盘面与穿壬段，供对照）】\n' + m.user;
-    const ans = await LLM.chat(TUTOR, user, onChunk || null, () => {});
+    const ans = await chat(TUTOR, user, onChunk || null, () => {});
     _explained.set(key, ans || '');
     return ans || '';
   }
