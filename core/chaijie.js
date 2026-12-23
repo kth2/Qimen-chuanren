@@ -90,7 +90,7 @@
     const sign = g ? [dY.men, dY.xing, dY.shen].filter(Boolean).join('、') : '';
     if (p.kind === 'yes' || p.kind === 'jixiong') {
       const s = a.shi, w = c.ws[s];
-      return { where: '人（日干宫）对事（时干宫）的生克，再看用神宫', gong: s || g,
+      return { where: a.school === 'feipan' ? '用神宫与年命宫（飞盘专法以 AI 奇门断为准）' : '人（日干宫）对事（时干宫）的生克，再看用神宫', gong: s || g,
         see: [c.rel ? `${c.rel.name}：${c.rel.text}` : '', s && w ? `事体在${GN[s]}宫，力量${level(w.power)}` : '', g && g !== s ? `用神在${at}，力量${wY ? level(wY.power) : ''}` : ''].filter(Boolean).join('。') };
     }
     if (p.kind === 'when') return { where: '应期：空亡填实、值符宫支合、克用神宫之支三票', gong: '',

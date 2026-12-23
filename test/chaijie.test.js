@@ -33,3 +33,10 @@ test('逐问指处：问时间给应期候选，问地方给用神宫方位；�
   assert.equal(r.gongs[1].roles.length, 2);
   assert.doesNotMatch(JSON.stringify(r.asks), /大吉|大凶|不会发生/);
 });
+
+test('飞盘不套用转盘的「日干为人、时干为事」', () => {
+  const r = CJ.build({ pan: { jiuGongAnalysis: {}, zhiFuGong: '1', zhiShiGong: '1' }, ws: {}, school: 'feipan', R: '3', shi: '', Y: '4', yName: '伤门',
+    parts: [{ no: '一', ask: '能找到吗', kind: 'yes', options: [] }] });
+  assert.equal(r.relation, null);
+  assert.doesNotMatch(JSON.stringify(r), /日干宫|时干宫/);
+});
