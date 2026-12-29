@@ -511,11 +511,15 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
   { d.getElementById('castBtn').click();
     for (let i = 0; i < 60 && !/用神旺不等于得财/.test(d.getElementById('xindePanel').textContent); i++) await sleep(50);
     const xp = d.getElementById('xindePanel');
-    assert(/用神旺不等于得财/.test(xp.textContent) && /单案·未经检验/.test(xp.textContent) && /奇门、六壬相近|奇门相近/.test(xp.textContent) && /奇门·奇门同盘/.test(xp.textContent), '复盘心得未列出奇门同盘：' + xp.textContent.slice(0, 300));
+    assert(/用神旺不等于得财/.test(xp.textContent) && /单案·未经检验/.test(xp.textContent) && /同盘＋同课/.test(xp.textContent) && /九宫门星神干全同/.test(xp.textContent) && /四课三传全同/.test(xp.textContent), '复盘心得未列出同盘同课：' + xp.textContent.slice(0, 300));
     xp.querySelector('.xd-open').click();
     for (let i = 0; i < 40 && !d.querySelector('.case-card[open]'); i++) await sleep(50);
     assert(d.querySelector('.case-card[open]'), '「打开这个案例」未展开该案例');
-    console.log('✓ 复盘心得：盘象相近的已复盘案例列出心得与相同之处，可打开该案例'); }
+    // 载入这一例本身：不把自己列成同盘
+    { const c = (await w.ChuanRenCases.store.list()).find((r) => r.review && r.review.lesson); w.ChuanRenApp.loadCase(c);
+      for (let i = 0; i < 40 && !/没有与本盘同盘或同课/.test(d.getElementById('xindePanel').textContent); i++) await sleep(50);
+      assert(/没有与本盘同盘或同课/.test(d.getElementById('xindePanel').textContent), '载入案例时把它自己列成同盘'); d.getElementById('castBtn').click(); await sleep(50); }
+    console.log('✓ 复盘心得：只列同盘、同课的已复盘案例，写明相同与不同，可打开该案例，不列自己'); }
   // 判读不对可手改：改成怕发生 → 记为手改，如愿翻转
   d.querySelector('#caseTabSeg button[data-tab="done"]').click();
   { const card = d.querySelector('.case-card .fb');
