@@ -57,7 +57,8 @@ docs/JIEDU-format.md              问句分解、本盘拆解、AI 成文格式�
 docs/DUAN-qimen-liuren.md         两份断语：奇门断照旧，另调一次 AI 出只看六壬的「六壬断」；并排对照、分开记账（kt 2026-12-20）
 docs/SHADOW-liuren-v2.md          影子追踪 v2（天干融合、迟速融合、成期散期、发用逢墓；只记账不投票）
 docs/SHADOW-v3.md                 影子追踪 v3（失物空亡伏吟、健康芮虎凶格；只记账不投票）
-core/evalStatus.js                第一次评估（2026-12-01）各规则判定；判停止的不进 AI
+core/evalStatus.js                两次评估（2026-12-01、2027-01-02）各规则判定；判停止的不进 AI
+core/dilv.js                      同类事底率与影子追踪 v4（docs/SHADOW-v4.md）
 web/                       PWA 页面、控制器（app.js）、AI 解读（ai.js）、manifest、service worker
 scripts/build.js           产出 dist/（打包 tyme4ts，从 submodule 取页面用到的文件）
 scripts/smoke.js           在 jsdom 里打开 dist 页面，排转盘、飞盘各一次

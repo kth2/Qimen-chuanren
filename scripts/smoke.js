@@ -175,9 +175,9 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     const name = sch === 'feipan' ? '飞盘' : '转盘';
     const other = sch === 'feipan' ? '转盘奇门·解断方法纲要' : '飞盘奇门·解断方法纲要';
     assert(m.system.includes('解断方法纲要') && !m.system.includes(other), name + '：纲要串派或缺失');
-    assert(m.user.includes('【穿壬·六壬层】') && m.user.includes('规则6') && !m.user.includes('规则7 ') && m.user.includes('规则8'), name + '：缺穿壬段，或仍列已停止的规则 7');
-    // 第一次评估（2026-12-01）判停止的规则不送进 AI；五行推理 v1 也不给穿壬的 AI 看
-    assert(!/  规则(1|2|3|4|9|10) /.test(m.user) && /规则 1、2、3、4、9、10 在第一次评估（2026-12-01）低于 AI 解读，判停止/.test(m.user), name + '：停止的规则不应进提示词');
+    assert(m.user.includes('【穿壬·六壬层】') && /  规则5 /.test(m.user) && !/  规则(1|2|3|4|6|7|8|9|10) /.test(m.user), name + '：缺穿壬段，或仍列已停止的规则');
+    // 第二次评估（2027-01-02）判停止的规则不送进 AI；五行推理 v1 也不给穿壬的 AI 看
+    assert(/规则 1、2、3、4、6、8、9、10 在第二次评估（2027-01-02）未胜过 AI 解读，判停止/.test(m.user), name + '：停止的规则不应进提示词');
     assert(!m.user.includes('【五行推理 v1】') && !m.system.includes('五行推理 v1 一段'), name + '：五行推理不应进提示词');
     assert(m.user.includes('【旺衰与四害'), name + '：缺旺衰块');
     assert(/三传（.+）：初传/.test(m.user) && m.user.includes('四课：第一课'), name + '：提示词缺四课三传');
@@ -327,6 +327,7 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     assert(r0.shadow2 && r0.shadow2.v === 'liuren-shadow-v2' && r0.shadow2.N1 && r0.shadow2.N3 && r0.shadow2.S7A && r0.shadow2.S8A, '案例未存影子 v2');
     assert(r0.shadow3 && r0.shadow3.v === 'chuanren-shadow-v3', '案例未存影子 v3');
     assert(/影子追踪 v3/.test(d.getElementById('caseBody').textContent) && /Q1 失物/.test(d.getElementById('caseBody').textContent) && /Q2 健康/.test(d.getElementById('caseBody').textContent), '准确率页缺影子 v3');
+    assert(r0.shadow4 && r0.shadow4.D2 && /影子追踪 v4/.test(d.getElementById('caseBody').textContent) && /D1 同类事底率/.test(d.getElementById('caseBody').textContent), '未存影子 v4 或准确率页缺 v4');
     assert(!/影子追踪 v3|Q1 失物|Q2 健康/.test((await AI.buildMessages(w._chuanrenCtx, '这次投资能赚钱吗')).user), 'AI 提示词带进了影子 v3');
     const body = d.getElementById('caseBody').textContent;
     assert(/影子追踪 v2/.test(body) && /N1 天干融合/.test(body) && /N3 迟速融合/.test(body) && /S7-A 初传合为成期/.test(body) && /S8-A 发用逢墓/.test(body) && /组合实验/.test(body), '准确率页缺影子 v2');
@@ -404,10 +405,11 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
       const patch = { format: 'qimen-chuanren-yingqi-patch', patches: [
         { id: r3.id, actualDate: '2026-10-29', note: before.feedback.note, aiFill: { timed: true, v: w.ChuanRenCasebook.FILL_V, by: 'claude' } },
         { id: r2.id, note: '实况不同', aiFill: { timed: false, v: w.ChuanRenCasebook.FILL_V, by: 'claude' } }] };
+      patch.patches.push({ id: r2.id, note: '实况不同', labels: { type: 'other' } }, { id: r3.id, note: before.feedback.note, labels: { type: 'yesno', want: 'hope', happened: 'yes' } });   // 实况不同、手改过：都不换
       const file = new w.File([JSON.stringify(patch)], 'p.json', { type: 'application/json' });
       const inp = d.getElementById('caseImportInput'); Object.defineProperty(inp, 'files', { value: [file], configurable: true }); inp.dispatchEvent(new w.Event('change'));
       for (let i = 0; i < 60 && !/补判代填换上/.test(d.getElementById('caseSaveTag').textContent); i++) await sleep(50);
-      assert(/改了 1 例.*补判代填换上 1 例，实况已改过而跳过 1 例/.test(d.getElementById('caseSaveTag').textContent), '更正文件带代填未生效：' + d.getElementById('caseSaveTag').textContent);
+      assert(/改了 1 例.*补判代填换上 1 例，实况已改过而跳过 2 例/.test(d.getElementById('caseSaveTag').textContent), '更正文件带代填未生效：' + d.getElementById('caseSaveTag').textContent);
       const after = await w.ChuanRenCases.store.get(r3.id);
       assert(after.feedback.aiFill.by === 'claude' && after.feedback.actualDayZhi === '子' && after.feedback.labels.by === 'manual', '代填或应期未换上，或动了判读'); }
     w.eval('LLM.chat = window._fillOrig');
@@ -588,6 +590,15 @@ function assert(c, msg) { if (!c) throw new Error('冒烟失败：' + msg); }
     console.log('✓ 载入盘局：照存档重排、显示存档 AI 解读、不重复存、回到现在'); }
 
   assert(!errors.length, '页面报错：' + errors.join(' / '));
+  // 同类旧案提示：只在四类问句出现，断语与多数相反时点明；不进提示词
+  { const S = w.ChuanRenCases.store, r0 = (await S.list())[0], c = JSON.parse(JSON.stringify(r0)); c.id = r0.id + 'D'; c.question = '钥匙不见了，还能找到吗？'; c.feedback = null;
+    c.ai = { answer: '断。\n【奇门断】所问之事：不会发生；在何处：—；应期：—', model: 'x' }; c.aiLr = { answer: '断。\n【六壬断】所问之事：会发生；在何处：—；应期：—', model: 'x' };
+    w.ChuanRenApp.loadCase(c); const box = d.getElementById('aiCmp');
+    assert(/同类旧案/.test(box.textContent) && /奇门断与同类多数相反/.test(box.textContent) && !/六壬断与同类/.test(box.textContent), '同类旧案提示不对：' + box.textContent);
+    c.question = '这次投资能赚钱吗'; w.ChuanRenApp.loadCase(c); assert(!/同类旧案/.test(box.textContent), '不属四类也报底率');
+    const pm = await AI.buildMessages(w._chuanrenCtx, '钥匙不见了，还能找到吗？'); assert(!/同类旧案|底率/.test(pm.user + pm.system), '底率进了提示词');
+    d.getElementById('castBtn').click();
+    console.log('✓ 同类旧案提示：四类才报，相反时点明，不进提示词'); }
   console.log('冒烟通过，无脚本报错。');
   w.close(); srv.close();
 })().catch((e) => { console.error(process.env.SMOKE_STACK ? e.stack : e.message); process.exit(1); });

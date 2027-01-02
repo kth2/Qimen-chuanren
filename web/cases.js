@@ -465,6 +465,19 @@
       ${feedbackForm(c)}</details>`;
   }
 
+  /** 影子追踪 v4（docs/SHADOW-v4.md）：同类事底率、时干宫八神 */
+  function shadow4Html() {
+    const D = window.ChuanRenDiLv; if (!D) return '';
+    const s = D.stats(cache, CB), a = s.D1, b = s.D2, v = (x) => (x.verdict ? `<b>${x.verdict}</b>` : '<span class="muted">未到评估点</span>');
+    return `<h4 style="margin:14px 0 6px;">影子追踪 v4 <span class="muted" style="font-weight:normal;">（${esc(s.spec.frozenAt)} 定；次日起录入的案例；只记账，不投票、不改 AI 解读）</span></h4>
+      <div class="tbl-wrap"><table class="rule-table acc-table"><thead><tr><th>判法</th><th>检验集</th><th>判定</th></tr></thead><tbody>
+      <tr><td>D1 同类事底率<br><span class="muted">失物、担心小事记如愿；重病问吉凶、求复合记不如愿（与盘无关）</span></td>
+        <td>有 AI 结论 ${a.n} 题：底率对 ${a.right}，AI 对 ${a.ai}<br><span class="muted">${a.next ? `离${a.next.label}：${a.n}／${a.next.n}` : '两次评估都已到'}</span></td><td>${v(a)}</td></tr>
+      <tr><td>D2 时干宫八神<br><span class="muted">乘吉神记不如愿，乘凶神记如愿（与书上相反，由旧案筛出，可能是碰巧）</span></td>
+        <td>${b.n} 题，平衡准确率 ${pct(b.balanced)}；同批 AI ${pct(b.ai.balanced)}<br><span class="muted">${b.next ? `离${b.next.label}：${b.n}／${b.next.n} 题，如愿 ${b.pos}／${b.next.each}，不如愿 ${b.neg}／${b.next.each}` : '两次评估都已到'}</span></td><td>${v(b)}</td></tr>
+      </tbody></table></div>`;
+  }
+
   /** 影子追踪 v3（docs/SHADOW-v3.md）：奇门两条，比的是同批触发题上 AI 的对错 */
   function shadow3Html() {
     const S3 = window.ChuanRenShadow3;
@@ -588,7 +601,7 @@
     h += `<tr><td>五行推理 v1</td><td>${s.wuxing.n}</td><td>${pct(s.wuxing.balanced)}</td><td>${pct(s.wuxing.acc)}</td><td class="muted">—</td><td class="muted">参照</td></tr>`;
     for (const k of [1, 2, 3, 4, 6, 8, 9, 10]) {
       const r = s.rules[k];
-      h += `<tr><td>规则 ${k} ${RULE_NAME[k]}</td><td>${r.n}</td><td>${pct(r.balanced)}</td><td>${pct(r.acc)}</td><td>${r.vsAi && r.vsAi.n ? `${r.vsAi.rule}／${r.vsAi.ai}<span class="muted">（${r.vsAi.n} 题）</span>` : '—'}</td><td>${r.verdict ? `<b>${r.verdict}</b>` : '<span class="muted">未到评估点</span>'}${ES && ES.statusOf(k) ? `<div class="muted">第一次评估：${ES.statusOf(k)}</div>` : ''}</td></tr>`;
+      h += `<tr><td>规则 ${k} ${RULE_NAME[k]}</td><td>${r.n}</td><td>${pct(r.balanced)}</td><td>${pct(r.acc)}</td><td>${r.vsAi && r.vsAi.n ? `${r.vsAi.rule}／${r.vsAi.ai}<span class="muted">（${r.vsAi.n} 题）</span>` : '—'}</td><td>${r.verdict ? `<b>${r.verdict}</b>` : '<span class="muted">未到评估点</span>'}${ES && ES.statusOf(k) ? `<div class="muted">定案（${ES.evalAt(k)}）：${ES.statusOf(k)}</div>` : ''}</td></tr>`;
     }
     h += `</tbody></table></div>`;
     h += `<p style="margin-top:8px;">规则 5 方位（只计第二方位与奇门方位不同的方位题）：${s.rule5.n} 题${s.rule5.byAi ? `（其中 ${s.rule5.byAi} 题由 AI 从实况代填）` : ''}，第二方位命中 ${s.rule5.second}，奇门方位命中 ${s.rule5.qimen}。<br>
@@ -600,6 +613,7 @@
     h += shadowHtml();
     h += shadow2Html();
     h += shadow3Html();
+    h += shadow4Html();
     h += `<p class="muted">同题对比：规则出了票、又有 AI 结论的同一批题上，规则与 AI 各判对几题（规则 8 对「发生」）。只作参照，不进判定。<br>
       口径照冻结规格：平衡准确率＝如愿题判对率与不如愿题判对率的平均，瞎猜为 50%；弃权不计。
       判定只在到达评估点时给出：比 AI 结论高 5 个百分点以上且本身 ≥55% 为通过；低于 AI 结论为停止；其余第一次评估继续、第二次停止。<br>
@@ -630,7 +644,7 @@
       // 更正文件：只改所列案例的「实际应期」一栏（空串＝清空，日支随之重算），
       // 和／或换上「补判」代填（aiFill；只在案例的实况与文件里所记的一字不差时才换，实况改过的跳过）；别的栏一概不动
       if (data.format === 'qimen-chuanren-yingqi-patch') {
-        let done = 0, same = 0, miss = 0, fill = 0, stale = 0;
+        let done = 0, same = 0, miss = 0, fill = 0, stale = 0, lab = 0;
         for (const p of data.patches || []) {
           const c = await store.get(p.id);
           if (!c || !c.feedback) { miss++; continue; }
@@ -643,9 +657,15 @@
             if (String(c.feedback.note || '').trim() === String(p.note || '').trim()) { c.feedback.aiFill = p.aiFill; fill++; changed = true; }
             else stale++;
           }
+          // 判读更正（是非题、盼怕、发生）：同样要实况一字不差；你手改过的不动
+          if (p.labels) {
+            if (String(c.feedback.note || '').trim() !== String(p.note || '').trim()) stale++;
+            else if (!(c.feedback.labels && c.feedback.labels.by === 'manual')) { c.feedback.labels = p.labels; lab++; changed = true; }
+          }
           if (changed) await store.save(c);
         }
         $('caseSaveTag').textContent = `应期更正：改了 ${done} 例，原已相同 ${same} 例，找不到 ${miss} 例` +
+          (lab ? `；判读更正 ${lab} 例` : '') +
           (fill || stale ? `；补判代填换上 ${fill} 例${stale ? `，实况已改过而跳过 ${stale} 例` : ''}` : '');
         await refresh();
         return;
