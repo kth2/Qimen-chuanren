@@ -71,6 +71,7 @@
       liuren: { yueJiang: res.yueJiang.yueJiang, xunKong: res.liuren.xunKong, sanChuan: res.sanChuan.chuan, keTi: res.sanChuan.name },
       quYong: res.quYong,
       shadow2: ctx.shadow2 || null,
+      shadow4: ctx.shadow4 || null,   // 影子追踪 v4：时干宫八神（只记账）
       shadow3: ctx.shadow3 || null,   // 影子追踪 v3：失物空亡伏吟、健康芮虎（只记账）   // 影子追踪 v2：起盘时算好的 N1、N3（只记账）
       votes: res.rules.map((r) => ({ rule: r.rule, applicable: !!r.applicable, vote: r.vote || 0, relation: r.relation || '',
         secondGongs: r.secondGongs, qimenGong: r.qimenGong, yingQi: r.yingQi || null, mo: r.mo,
@@ -195,7 +196,8 @@
         ...(ask ? ['【起盘】' + ask] : []),
         '',
         '逐项标注：',
-        '1. isYesNo：主问是不是「某件事会不会发生／能不能成」的是非题。问何时、在哪里、多少、是什么、选哪个的为 false；一问兼有几问，只看主问。',
+        '1. isYesNo：主问是不是「某件事会不会发生／能不能成」的是非题。问何时、在哪里、多少、是什么、选哪个的为 false；一问兼有几问，只看主问。' +
+          '「赚还是亏」「吉还是凶」「良性还是恶性」「丢没丢」这类两头问也算是非题：所问之事取「赚钱」「转好」「是恶性」「真丢了」，want、happened 都对着它填（如股价涨过买入价＝赚钱发生了；找到了＝真丢了没发生）。',
         '2. want：求测人盼这件事发生填 hope，怕它发生填 fear，看不出填 ?。注意问句是否问「会不会被……」「会不会出事」这类怕发生之事。',
         '3. happened：照实况，这件事发生了填 yes，没发生填 no，只发生一部分填 partial，实况没说清填 ?。不要推测。',
         '4. timed：问句里只要有一问，答案要等起盘之后才见分晓（会不会、能不能、何时、找不找得到、成不成、结果如何、病会怎样），就填 true。' +

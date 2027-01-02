@@ -3,13 +3,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const ES = require('../core/evalStatus.js');
 
-test('第一次评估：停止 1、2、3、4、9、10；通过 6；继续 8', () => {
-  assert.deepEqual(ES.STOPPED, [1, 2, 3, 4, 9, 10]);
-  assert.equal(ES.statusOf(6), '通过');
-  assert.equal(ES.statusOf(8), '继续');
+test('第二次（最后一次）评估：成败各条全部停止；规则 5 未设成败判定', () => {
+  assert.deepEqual(ES.STOPPED, [1, 2, 3, 4, 6, 8, 9, 10]);
   assert.equal(ES.statusOf(5), '');
-  assert.equal(ES.statusOf(7), '停止');   // 规则 7 另于 2026-12-10 评估
-  assert.deepEqual(ES.STOPPED_ALL, [1, 2, 3, 4, 7, 9, 10]);
+  assert.deepEqual(ES.STOPPED_ALL, [1, 2, 3, 4, 6, 7, 8, 9, 10]);
+  const { ai, rules, basis, relabeled } = ES.EVAL2;
+  assert.ok(basis.yesno >= 100 && basis.pos >= 25 && basis.neg >= 25, '第二次评估点须已到');
+  for (const [k, r] of Object.entries(rules)) {
+    assert.equal(r.verdict, r.balanced >= ai.balanced + 0.05 && r.balanced >= 0.55 ? '通过' : '停止', '规则 ' + k);
+    assert.ok(!(relabeled.rules[k] >= relabeled.ai + 0.05 && relabeled.rules[k] >= 0.55), '改正错标后规则 ' + k + ' 不应变成通过');
+  }
 });
 
 test('规则 7 评估（2026-12-10）：记下的数照口径判，确为停止', () => {
@@ -19,7 +22,7 @@ test('规则 7 评估（2026-12-10）：记下的数照口径判，确为停止'
   const v = t.ratio >= CB.R7_EVAL.ratio && t.p < CB.R7_EVAL.p ? '通过' : t.hit <= t.expect ? '停止' : '继续';
   assert.equal(ES.EVAL_R7.verdict, v);
   assert.equal(ES.evalAt(7), '2026-12-10');
-  assert.equal(ES.evalAt(1), '2026-12-01');
+  assert.equal(ES.evalAt(1), '2027-01-02');
 });
 
 test('记下的判定与规格的判法相符（高 AI 5 点且 ≥55% 通过；低于 AI 停止；其余继续）', () => {
